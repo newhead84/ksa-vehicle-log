@@ -35,11 +35,11 @@
 <!--
 =================================================================
   CHANGELOG
+  [2026-12-03] 차량 선택 시 이전 운행일·운행기간 표시(박스 맨 위 줄) + 긴 이전 행선지는 1줄 말줄임·펼치기/접기 | 변경: getLastTripMeta(), renderLastOdoHint()·formatPrevTripDate()·formatPrevTripPeriod()·updateLastDestToggle()·toggleLastDest() 신규, onVehicleSelect(), onVehicleSelectAsync(), .last-odo-hint CSS
   [2026-11-16] 늦은입력 겹침 관리자 확인완료(lateEntryCheckedAt, 처리 대기에서 제외) | 변경: ackLateEntry(), pendingSummaryDetails(), renderPendingSummary()
   [2026-11-16] 개인사용 점검 시작일 2026-11-01로 변경(11월 이전 건 처리 대기·문제건 집계 제외, 전체보기로는 조회) | 변경: PERSONAL_MONITORING_SINCE
   [2026-11-16] 영수증 일자 판정 보완: 첨부 후 운행일 변경 시 재판정, 관리자 목록에 읽은 날짜 표시, 관리자 "다시 판정"(금액·일자·유형) | 변경: rejudgeReceiptEntryDates(), rejudgeSavedReceiptDate(), applyReceiptAggregate(), ueApplyReceiptAggregate(), onDateRangeChange(), autoFormatUeDate(), receiptStatusBadgeHtml(), adminRejudgeReceipt()
   [2026-11-13] 영수증 OCR 인식률 개선(사진 1장 여러 영수증 분리·합산, 카드문자·앱 캡처 금액/날짜, 선승인 취소 제외, 정유사 상호) | 변경: parseReceiptAmount(), parseReceiptDate(), isFuelReceiptText(), splitReceiptRegions() 신규, callVisionOcr(), analyzeReceiptEntry(), receiptEntriesHtml()
-  [2026-11-12] 백업·복원 운행기록 건수를 객체형 trips도 정확히 세도록 수정(복원 확인창 NaN 방지) | 변경: backupData(), restoreData()
   ※ 이전 변경 이력은 저장소 CHANGELOG.md 참고 (이 주석은 최근 5건만 유지)
 -->
 
@@ -599,6 +599,18 @@
     display:none;line-height:1.6;word-break:keep-all;overflow-wrap:break-word;
   }
   .last-odo-hint b{color:var(--good);font-family:'Paperlogy';font-size:15px;}
+  .last-odo-hint .last-trip-date{margin-bottom:8px;}
+  .last-odo-hint .last-trip-date .nowrap{white-space:nowrap;}
+  .last-dest-row{margin-top:8px;display:flex;align-items:flex-start;gap:8px;}
+  .last-dest-text{flex:1;min-width:0;font-size:12px;color:var(--muted);}
+  .last-dest-text b{color:var(--ink);}
+  .last-dest-text.is-clamped{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;line-clamp:1;overflow:hidden;}
+  .last-dest-toggle{
+    position:relative;flex-shrink:0;margin-top:-3px;min-height:30px;padding:0 12px;
+    background:var(--card);border:1px solid var(--good);border-radius:8px;color:var(--good);
+    font-family:'Paperlogy';font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;
+  }
+  .last-dest-toggle::after{content:'';position:absolute;inset:-7px -4px;}
 
   .draft-banner{
     background:var(--accent-soft);border-left:4px solid var(--accent);
@@ -8234,13 +8246,13 @@ function isChainLocked(plate, trip){
 
 function getLastTripMeta(plate){
   const trips = (data.vehicles[plate]?.trips || []);
-  if(!trips.length) return {endOdo:null, isDaeCha:false, needsRecheck:false, user:'', destination:''};
+  if(!trips.length) return {endOdo:null, isDaeCha:false, needsRecheck:false, user:'', destination:'', isoDate:'', dateTo:''};
   const sorted = trips.slice().sort(tripChronoCompare);
   const last = sorted[sorted.length - 1];
   // 대차반납이 포함된 기록은 반납 시점에 원차량 기준으로 재연동되어 종료거리를 신뢰할 수 있으므로,
   // "시작거리 재확인 필요" 경고는 대차인수만 있고 아직 반납되지 않은 경우에만 표시한다.
   const needsRecheck = !!(last.isDaeChaPickup && !last.isDaeChaReturn);
-  return {endOdo: Number(last.endOdo) || null, isDaeCha: !!last.isDaeCha, needsRecheck, user: last.user||'', destination: last.dest||''};
+  return {endOdo: Number(last.endOdo) || null, isDaeCha: !!last.isDaeCha, needsRecheck, user: last.user||'', destination: last.dest||'', isoDate: last.isoDate||'', dateTo: last.dateTo||''};
 }
 
 // 차량에 현재 진행중인(아직 반납되지 않은) 대차가 있는지 확인.
@@ -8338,6 +8350,90 @@ function renderVehicleAlertPanel(plate){
   panel.style.display='block';
 }
 
+// 날짜 1개 표시: 오늘이면 "오늘", 아니면 "12/02(화)" (withYear면 "2025/12/30(화)")
+const PREV_TRIP_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+function formatPrevTripDate(isoDate, withYear){
+  if(!isoDate || !PREV_TRIP_ISO_RE.test(isoDate)) return '';
+  if(isoDate === todayLocalISO()) return '오늘';
+  const [y,m,d] = isoDate.split('-');
+  const wd = '일월화수목금토'[new Date(Number(y), Number(m)-1, Number(d)).getDay()];
+  const md = `${m}/${d}(${wd})`;
+  return withYear ? `${y}/${md}` : md;
+}
+
+// 이전 운행 날짜 줄: 가장 최근 운행 한 건의 isoDate(시작)·dateTo(끝) 기준
+// - 같으면 "이전 운행일: 12/02(수)", 다르면 "이전 운행기간: 11/30(월)~12/02(수)"
+// - 올해가 아닌 날짜가 있으면 두 날짜 모두 연도를 붙인다
+// 반환: {label, parts:[시작] 또는 [시작, 끝]} 또는 null
+function formatPrevTripPeriod(meta){
+  const from = meta && meta.isoDate;
+  if(!from || !PREV_TRIP_ISO_RE.test(from)) return null;
+  const to = (meta.dateTo && PREV_TRIP_ISO_RE.test(meta.dateTo) && meta.dateTo > from) ? meta.dateTo : from;
+  const thisYear = todayLocalISO().slice(0,4);
+  const withYear = from.slice(0,4)!==thisYear || to.slice(0,4)!==thisYear;
+  if(from === to) return {label:'이전 운행일', parts:[formatPrevTripDate(from, withYear)]};
+  return {label:'이전 운행기간', parts:[formatPrevTripDate(from, withYear), formatPrevTripDate(to, withYear)]};
+}
+
+// 차량 선택 시 "이전 운행" 안내 박스(이전 운행일 / 종료거리·운행자 / 행선지)
+// 행선지는 기본 1줄(말줄임). 실제로 넘칠 때만 "펼치기" 버튼 표시
+let lastDestResizeObs = null;
+function renderLastOdoHint(hint, meta){
+  if(!hint) return;
+  const {endOdo:lastOdo, user:lastUser, destination:lastDest} = meta || {};
+  if(lastOdo === null || lastOdo === undefined){ hint.style.display = 'none'; return; }
+  hint.style.display = 'block';
+  const period = formatPrevTripPeriod(meta);
+  const userPart = lastUser ? ` <span style="margin-left:8px;color:var(--muted);">· 이전 운행자: <b>${escapeHtml(lastUser)}</b></span>` : '';
+  let html = '';
+  if(period){
+    // 날짜 하나는 중간에서 끊기지 않게 묶고, 넘치면 "~" 뒤에서 줄바꿈
+    const dates = period.parts.map(p=>`<b class="nowrap">${escapeHtml(p)}</b>`).join('<b>~</b>');
+    html += `<div class="last-trip-date">${period.label}: ${dates}</div>`;
+  }
+  html += `<div>이전 종료거리: <b>${lastOdo.toLocaleString()}</b> km${userPart}</div>`;
+  if(lastDest){
+    html += `<div class="last-dest-row"><div class="last-dest-text is-clamped">이전 행선지: <b>${escapeHtml(lastDest)}</b></div>`+
+      `<button type="button" class="last-dest-toggle" aria-expanded="false" style="display:none;" onclick="toggleLastDest(this)">펼치기</button></div>`;
+  }
+  hint.innerHTML = html;
+  updateLastDestToggle();
+  if(!lastDestResizeObs && typeof ResizeObserver !== 'undefined'){
+    lastDestResizeObs = new ResizeObserver(()=>updateLastDestToggle());
+    lastDestResizeObs.observe(hint);
+  }
+}
+
+// 행선지가 1줄을 실제로 넘는지(폭 기준) 측정해 펼치기 버튼 표시 여부 결정
+function updateLastDestToggle(){
+  const hint = document.getElementById('lastOdoHint');
+  const text = hint && hint.querySelector('.last-dest-text');
+  const btn = hint && hint.querySelector('.last-dest-toggle');
+  if(!text || !btn || hint.style.display === 'none') return;
+  const expanded = btn.getAttribute('aria-expanded') === 'true';
+  if(expanded) text.classList.add('is-clamped');
+  const overflows = text.scrollHeight > text.clientHeight + 1;
+  if(!overflows){
+    // 1줄에 다 들어가면(폭이 넓어진 경우 포함) 접힌 상태로 되돌리고 버튼 숨김
+    text.classList.add('is-clamped');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.textContent = '펼치기';
+    btn.style.display = 'none';
+    return;
+  }
+  if(expanded) text.classList.remove('is-clamped');
+  btn.style.display = '';
+}
+
+function toggleLastDest(btn){
+  const text = btn.parentElement && btn.parentElement.querySelector('.last-dest-text');
+  if(!text) return;
+  const expand = btn.getAttribute('aria-expanded') !== 'true';
+  text.classList.toggle('is-clamped', !expand);
+  btn.setAttribute('aria-expanded', expand ? 'true' : 'false');
+  btn.textContent = expand ? '접기' : '펼치기';
+}
+
 function onVehicleSelect(){
   const plate = document.getElementById('userPlateSelect').value;
   const hint = document.getElementById('lastOdoHint');
@@ -8349,20 +8445,10 @@ function onVehicleSelect(){
   if(!plate){ hint.style.display='none'; addBtn.style.display='none'; bar.style.display='none'; renderVehicleAlertPanel(null); const b=document.getElementById('daechaActiveBanner'); if(b) b.style.display='none'; return; }
 
   renderVehicleAlertPanel(plate);
-  const {endOdo:lastOdo, needsRecheck:lastNeedsRecheck, user:lastUser, destination:lastDest} = getLastTripMeta(plate);
-  if(lastOdo !== null){
-    hint.style.display = 'block';
-    const userPart = lastUser ? ` <span style="margin-left:8px;color:var(--muted);">· 이전 운행자: <b>${escapeHtml(lastUser)}</b></span>` : '';
-    // 대차 운행 건 관련 "시작거리 확인" 안내문구는 대차인수/반납이 별도 체크항목으로 분리되며 불필요해져 제거함
-    let html = `이전 종료거리: <b>${lastOdo.toLocaleString()}</b> km${userPart}`;
-    if(lastDest){
-      const destDisplay = lastDest.length > 40 ? lastDest.substring(0, 37) + '...' : lastDest;
-      html += `<div style="margin-top:8px;font-size:12px;color:var(--muted);">이전 행선지: <b style="color:var(--ink);">${escapeHtml(destDisplay)}</b></div>`;
-    }
-    hint.innerHTML = html;
-  } else {
-    hint.style.display = 'none';
-  }
+  const lastMeta = getLastTripMeta(plate);
+  const {endOdo:lastOdo, needsRecheck:lastNeedsRecheck} = lastMeta;
+  // 대차 운행 건 관련 "시작거리 확인" 안내문구는 대차인수/반납이 별도 체크항목으로 분리되며 불필요해져 제거함
+  renderLastOdoHint(hint, lastMeta);
   // 현재 진행중인(미반납) 대차가 있으면 안내 배너 표시
   const activeDaeCha = getActiveDaeChaInfo(plate);
   const daechaBanner = document.getElementById('daechaActiveBanner');
@@ -10803,19 +10889,7 @@ async function doRestoreDraft(draft){
 async function onVehicleSelectAsync(plate){
   document.getElementById('userPlateSelect').value = plate;
   renderVehicleAlertPanel(plate);
-  const {endOdo:lastOdo, user:lastUser, destination:lastDest} = getLastTripMeta(plate);
-  const hint = document.getElementById('lastOdoHint');
-  if(lastOdo!==null){
-    hint.style.display='block';
-    const userPart = lastUser ? ` <span style="margin-left:8px;color:var(--muted);">· 이전 운행자: <b>${escapeHtml(lastUser)}</b></span>` : '';
-    let html = `이전 종료거리: <b>${lastOdo.toLocaleString()}</b> km${userPart}`;
-    if(lastDest){
-      const destDisplay = lastDest.length > 40 ? lastDest.substring(0, 37) + '...' : lastDest;
-      html += `<div style="margin-top:8px;font-size:12px;color:var(--muted);">이전 행선지: <b style="color:var(--ink);">${escapeHtml(destDisplay)}</b></div>`;
-    }
-    hint.innerHTML = html;
-  }
-  else hint.style.display='none';
+  renderLastOdoHint(document.getElementById('lastOdoHint'), getLastTripMeta(plate));
   document.getElementById('addRowBtn').style.display='block';
   document.getElementById('submitBar').style.display='flex';
 }

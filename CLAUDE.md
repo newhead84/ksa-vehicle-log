@@ -8,13 +8,13 @@
 - 단일파일 구조(`index.html`, `accident-report.html`)는 의도된 설계다. 공통 로직을 별도 파일로 분리하지 않는다.
 
 ## 2. 작업 흐름
-1. 작업 폴더(2026-11-16 Code 탭 기준): PC 폴더 `C:\Users\USER\Desktop\Project\ksa-vehicle-log`가 곧 작업본이다. Claude가 여기서 수정·커밋·푸시까지 직접 한다. 사용자에게 PowerShell 명령 실행을 요구하지 않는다.
+1. 작업 폴더(2026-11-16 Code 탭 기준): PC 폴더 `C:\Users\USER\Desktop\work\ksa-vehicle-log`(2026-12-03 Desktop\Project에서 옮김)가 곧 작업본이다. Claude가 여기서 수정·커밋·푸시까지 직접 한다. 사용자에게 PowerShell 명령 실행을 요구하지 않는다.
 2. 시작 시 `git fetch` → `git status -sb` / `git log --oneline HEAD..origin/main` / `git log origin/main..HEAD`로 뒤처짐·미반영 수정분·미푸시 커밋을 먼저 확인한다. PC가 뒤처져 있으면 작업 전에 맞춘다(2026-11-16 PC 기록이 원격보다 뒤처져 있었음). 커밋 안 된 변경은 원격본과 비교해 새 작업인지 낡은 사본인지 먼저 판단하고, 버리기 전에 백업하고 사용자 확인을 받는다.
 3. grep으로 위치 파악 → 필요한 라인만 확인(전체 열람 지양) → 요청 범위 내 최소 수정.
 4. QA 체크(3장) 통과 후 변경 이력(5장) 갱신.
 5. **커밋**: 작업 단위마다 직접 add/commit 한다. 푸시 후 항상 **미푸시 커밋 수**(`git rev-list --count origin/main..HEAD`)를 보고한다.
 6. **푸시**: QA 통과·커밋 후 바로 푸시한다(GitHub Pages 배포라 빌드 비용 없음 — 모았다가 푸시할 필요 없음). 단, DB 스키마 변경 등 9장의 사전 백업이 필요한 배포는 사용자 확인 후 푸시한다.
-   - **코덱스 검토(필수, 실사용 서비스)**: QA를 마친 뒤 푸시 전에 지휘소(AGENT 세션)에 "코덱스 검토 요청: <커밋 SHA 목록>"을 보내고, 지휘소가 넘긴 지적 중 코드로 확인된 것을 반영한 뒤 푸시한다. 지휘소 없이 혼자 작업 중이면 지휘소 폴더의 `tools\Invoke-CodexReview.ps1 -Repo <이 폴더> -Commits <SHA...>`로 직접 돌린다.
+   - **푸시 전 두 번째 코드 검토(필수, 실사용 서비스, 2026-12-03 MOON 승인)**: QA를 마친 뒤 푸시 전에 받는다. 2026-12-08까지는 코덱스(`C:\Users\USER\Desktop\AGENT\tools\Invoke-CodexReview.ps1 -Repo <이 폴더> -Commits <SHA...>`), 그 뒤에는 안티그래비티 `C:\Users\USER\Desktop\AGENT\tools\Invoke-AgyReview.ps1`(-Uncommitted / -Commits SHA / -Base 브랜치). 기본은 diff만, 의심 가는 곳만 -WithRepo -TimeoutSec 400. 한계: 코드를 실행해 재현하지 못함, 200KB 넘는 diff는 잘림. 지적은 주장일 뿐이라 코드로 확인한 것만 반영한다. 사용법 상세는 `Desktop\AGENT\CLAUDE.md` "코덱스 종료 뒤 전환".
 7. **PC 도구**: PC 폴더의 도구(`tools/db-backup` 등, 작업 스케줄러가 PC 파일을 실행)도 같은 작업본에서 고친다. 다른 도구(GPT 등)가 PC 폴더에서 고친 미커밋 변경은 2번 순서로 확인·반영한다.
 8. 예전 claude.ai 채팅의 저장소 연결·클론, PC 동기화 복사(`/mnt/user-data/outputs/pcsync/`)는 쓰지 않는다(2026-11-16 폐지).
 - 커밋 메시지에 `Claude-Session:` 줄을 넣지 않는다.

@@ -4,6 +4,15 @@ KSA 업무용 차량 운행정보 관리 시스템 (`index.html`) 변경 이력.
 
 형식: 각 항목은 `요청내용 요약 | 변경: 함수/영역`
 
+## 2026-12-03
+
+- 차량 선택 시 "이전 운행" 안내 박스 개선
+  - 맨 위 줄에 이전 운행일 표시("이전 운행일: 12/02(수)", 오늘이면 "오늘", 다른 해면 연도까지). 글자 크기·색은 "이전 종료거리" 줄과 같게. 가장 최근 운행기록의 `isoDate`·`dateTo`를 읽기만 함(데이터 변경 없음)
+  - 가장 최근 운행 한 건이 여러 날이면 "이전 운행기간: 11/30(월)~12/02(수)"(시작 `isoDate`, 끝 `dateTo`)
+  - 이전 행선지는 40자 자르기 대신 기본 1줄 말줄임, 실제로 1줄을 넘을 때만 "펼치기/접기" 버튼 표시(화면 폭이 바뀌면 다시 판단)
+  - 두 곳(차량 선택·QR 진입)에 따로 있던 박스 그리기 코드를 하나로 합침
+  - 변경: getLastTripMeta(), renderLastOdoHint()·formatPrevTripDate()·formatPrevTripPeriod()·updateLastDestToggle()·toggleLastDest() 신규, onVehicleSelect(), onVehicleSelectAsync(), .last-odo-hint 관련 CSS
+
 ## 2026-11-16
 
 - 늦은입력 겹침에 관리자 "확인완료" 추가: 처리 대기 상세 목록 버튼 → 해당 차량 재조회·같은 기록 확인 후 `lateEntryCheckedAt`(신규 필드)만 기록, 이후 처리 대기에서 제외. `lateEntryConflict`·`lateEntryConflictWith`는 이력으로 유지 | 변경: ackLateEntry(), pendingSummaryDetails(), renderPendingSummary()
