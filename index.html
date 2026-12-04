@@ -8412,6 +8412,8 @@ function updateLastDestToggle(){
   if(!text || !btn || hint.style.display === 'none') return;
   const expanded = btn.getAttribute('aria-expanded') === 'true';
   if(expanded) text.classList.add('is-clamped');
+  // 버튼이 자리를 차지한 채로 재면 넓어진 화면에서도 넘친다고 잘못 판단하므로, 버튼을 빼고 줄 전체 폭으로 잰다
+  btn.style.display = 'none';
   const overflows = text.scrollHeight > text.clientHeight + 1;
   if(!overflows){
     // 1줄에 다 들어가면(폭이 넓어진 경우 포함) 접힌 상태로 되돌리고 버튼 숨김

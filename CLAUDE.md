@@ -14,7 +14,7 @@
 4. QA 체크(3장) 통과 후 변경 이력(5장) 갱신.
 5. **커밋**: 작업 단위마다 직접 add/commit 한다. 푸시 후 항상 **미푸시 커밋 수**(`git rev-list --count origin/main..HEAD`)를 보고한다.
 6. **푸시**: QA 통과·커밋 후 바로 푸시한다(GitHub Pages 배포라 빌드 비용 없음 — 모았다가 푸시할 필요 없음). 단, DB 스키마 변경 등 9장의 사전 백업이 필요한 배포는 사용자 확인 후 푸시한다.
-   - **푸시 전 두 번째 코드 검토(필수, 실사용 서비스, 2026-12-03 MOON 승인)**: QA를 마친 뒤 푸시 전에 받는다. 2026-12-08까지는 코덱스(`C:\Users\USER\Desktop\AGENT\tools\Invoke-CodexReview.ps1 -Repo <이 폴더> -Commits <SHA...>`), 그 뒤에는 안티그래비티 `C:\Users\USER\Desktop\AGENT\tools\Invoke-AgyReview.ps1`(-Uncommitted / -Commits SHA / -Base 브랜치). 기본은 diff만, 의심 가는 곳만 -WithRepo -TimeoutSec 400. 한계: 코드를 실행해 재현하지 못함, 200KB 넘는 diff는 잘림. 지적은 주장일 뿐이라 코드로 확인한 것만 반영한다. 사용법 상세는 `Desktop\AGENT\CLAUDE.md` "코덱스 종료 뒤 전환".
+   - **푸시 전 두 번째 코드 검토(필수, 실사용 서비스, 2026-12-03 MOON 승인)**: QA를 마친 뒤 푸시 전에 받는다. 2026-12-08까지는 코덱스(`C:\Users\USER\Desktop\AGENT\tools\Invoke-CodexReview.ps1 -Repo <이 폴더> -Commits SHA1,SHA2`, 여러 개는 쉼표로 잇는다), 그 뒤에는 안티그래비티 `C:\Users\USER\Desktop\AGENT\tools\Invoke-AgyReview.ps1`(-Uncommitted / -Commits SHA / -Base 브랜치). 기본은 diff만, 의심 가는 곳만 -WithRepo -TimeoutSec 400. 한계: 코드를 실행해 재현하지 못함, 200KB 넘는 diff는 잘림. 지적은 주장일 뿐이라 코드로 확인한 것만 반영한다. 커밋마다 응답(Response)이 있고 Error가 비어 있어야 검토가 끝난 것이다. 시간 초과·실패면 다시 돌리고, 그래도 안 되면 푸시하지 않고 보고한다. 사용법 상세는 `Desktop\AGENT\CLAUDE.md` "코덱스 종료 뒤 전환".
 7. **PC 도구**: PC 폴더의 도구(`tools/db-backup` 등, 작업 스케줄러가 PC 파일을 실행)도 같은 작업본에서 고친다. 다른 도구(GPT 등)가 PC 폴더에서 고친 미커밋 변경은 2번 순서로 확인·반영한다.
 8. 예전 claude.ai 채팅의 저장소 연결·클론, PC 동기화 복사(`/mnt/user-data/outputs/pcsync/`)는 쓰지 않는다(2026-11-16 폐지).
 - 커밋 메시지에 `Claude-Session:` 줄을 넣지 않는다.
