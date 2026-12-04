@@ -1690,10 +1690,7 @@ function largeTripConfirmItems(rows){
 // items: [{label, notes}] → 확인 창 한 번. 항목이 없거나 "계속 진행"이면 true
 async function confirmLargeTripValues(items){
   if(!items.length) return true;
-  // 확인 창은 높이 제한이 없어 줄이 많으면 버튼이 화면 밖으로 밀리므로 5건까지만 적는다
-  const SHOW = 5;
-  let msg = items.slice(0, SHOW).map(x=>`${x.label}: ${x.notes.join(', ')}`).join('\n');
-  if(items.length > SHOW) msg += `\n외 ${items.length - SHOW}건`;
+  const msg = items.map(x=>`${x.label}: ${x.notes.join(', ')}`).join('\n');
   return appConfirm(`입력값이 평소보다 큽니다.\n\n${msg}\n\n계기판 숫자와 주유 금액이 맞는지 확인해 주세요. 맞으면 계속 진행하세요.`, {title:'입력값 확인', okText:'계속 진행', cancelText:'다시 확인'});
 }
 
@@ -7522,7 +7519,7 @@ function appConfirm(message, opts={}){
     div.innerHTML=`
       <div style="background:#fff;border-radius:16px;max-width:380px;width:100%;padding:22px 22px 18px;font-family:'Paperlogy',sans-serif;">
         <div style="font-size:16px;font-weight:700;color:var(--navy);margin-bottom:10px;word-break:keep-all;">${_appModalEsc(title)}</div>
-        <div style="font-size:13.5px;color:var(--ink);line-height:1.55;margin-bottom:18px;white-space:pre-line;word-break:keep-all;overflow-wrap:break-word;">${_appModalEsc(message)}</div>
+        <div style="font-size:13.5px;color:var(--ink);line-height:1.55;margin-bottom:18px;white-space:pre-line;word-break:keep-all;overflow-wrap:break-word;max-height:55vh;overflow-y:auto;">${_appModalEsc(message)}</div>
         <div style="display:flex;gap:8px;">
           <button id="appConfirmCancelBtn" style="flex:1;padding:12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;font-family:'Paperlogy',sans-serif;">${_appModalEsc(cancelText)}</button>
           <button id="appConfirmOkBtn" style="flex:1;padding:12px;border:none;border-radius:10px;background:${okColor};color:#fff;font-size:13px;font-weight:700;cursor:pointer;font-family:'Paperlogy',sans-serif;">${_appModalEsc(okText)}</button>
