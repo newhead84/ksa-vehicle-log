@@ -1690,7 +1690,10 @@ function largeTripConfirmItems(rows){
 // items: [{label, notes}] → 확인 창 한 번. 항목이 없거나 "계속 진행"이면 true
 async function confirmLargeTripValues(items){
   if(!items.length) return true;
-  const msg = items.map(x=>`${x.label}: ${x.notes.join(', ')}`).join('\n');
+  // 확인 창은 높이 제한이 없어 줄이 많으면 버튼이 화면 밖으로 밀리므로 5건까지만 적는다
+  const SHOW = 5;
+  let msg = items.slice(0, SHOW).map(x=>`${x.label}: ${x.notes.join(', ')}`).join('\n');
+  if(items.length > SHOW) msg += `\n외 ${items.length - SHOW}건`;
   return appConfirm(`입력값이 평소보다 큽니다.\n\n${msg}\n\n계기판 숫자와 주유 금액이 맞는지 확인해 주세요. 맞으면 계속 진행하세요.`, {title:'입력값 확인', okText:'계속 진행', cancelText:'다시 확인'});
 }
 
