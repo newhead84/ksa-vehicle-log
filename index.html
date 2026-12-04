@@ -35,11 +35,11 @@
 <!--
 =================================================================
   CHANGELOG
+  [2026-12-04] 여러 날 운행 1,000km 이상 제출 막힘 수정: 주행거리 기준을 하루 1,000km × 운행일수로, 넘거나 주유비 150,000원 이상이면 막지 않고 확인 창(계속 진행 시 저장). 수정 화면은 바뀐 행만 확인 | 변경: tripDayCount()·tripLargeValueNotes()·largeTripConfirmItems()·confirmLargeTripValues() 신규, submitDirectInput(), saveTripEdits(), saveUserEdits()
   [2026-12-03] 차량 선택 시 이전 운행일·운행기간 표시(박스 맨 위 줄) + 긴 이전 행선지는 1줄 말줄임·펼치기/접기 | 변경: getLastTripMeta(), renderLastOdoHint()·formatPrevTripDate()·formatPrevTripPeriod()·updateLastDestToggle()·toggleLastDest() 신규, onVehicleSelect(), onVehicleSelectAsync(), .last-odo-hint CSS
   [2026-11-16] 늦은입력 겹침 관리자 확인완료(lateEntryCheckedAt, 처리 대기에서 제외) | 변경: ackLateEntry(), pendingSummaryDetails(), renderPendingSummary()
   [2026-11-16] 개인사용 점검 시작일 2026-11-01로 변경(11월 이전 건 처리 대기·문제건 집계 제외, 전체보기로는 조회) | 변경: PERSONAL_MONITORING_SINCE
   [2026-11-16] 영수증 일자 판정 보완: 첨부 후 운행일 변경 시 재판정, 관리자 목록에 읽은 날짜 표시, 관리자 "다시 판정"(금액·일자·유형) | 변경: rejudgeReceiptEntryDates(), rejudgeSavedReceiptDate(), applyReceiptAggregate(), ueApplyReceiptAggregate(), onDateRangeChange(), autoFormatUeDate(), receiptStatusBadgeHtml(), adminRejudgeReceipt()
-  [2026-11-13] 영수증 OCR 인식률 개선(사진 1장 여러 영수증 분리·합산, 카드문자·앱 캡처 금액/날짜, 선승인 취소 제외, 정유사 상호) | 변경: parseReceiptAmount(), parseReceiptDate(), isFuelReceiptText(), splitReceiptRegions() 신규, callVisionOcr(), analyzeReceiptEntry(), receiptEntriesHtml()
   ※ 이전 변경 이력은 저장소 CHANGELOG.md 참고 (이 주석은 최근 5건만 유지)
 -->
 
@@ -1649,13 +1649,50 @@ const FUEL_EFF_KMPL     = 10;
 const FUEL_PRICE_PER_L  = 1880; // 자동 갱신 실패 시 사용되는 폴백 기본값
 const FUEL_PRICE_NODE   = 'fuel-price';
 // ============================================================
-// ★ 운행정보 입력값 오류 차단 기준값 (초과 시 저장 자체를 막습니다) ★
-// MAX_TRIP_DISTANCE_KM : 1회 운행기록의 주행거리(종료거리-시작거리) 상한. 종료거리 오타로 인한
-//                        비정상적인 거리 입력을 차단합니다. (예: 1,000 이상이면 오류)
-// MAX_FUEL_AMOUNT       : 1회 운행기록의 주유비 상한. 공용차량 1회 주유 한도를 넘는 금액을
-//                        오타/오입력으로 걸러냅니다. (예: 150,000원 이상이면 오류)
+// ★ 운행정보 입력값 확인 기준값 (넘으면 "입력값 확인" 창을 띄우고, 계속 진행하면 저장합니다) ★
+// MAX_TRIP_DISTANCE_KM : 하루 주행거리(종료거리-시작거리) 기준. 여러 날 운행은 운행일수(시작일~종료일,
+//                        달력 일수)를 곱한다. 예: 3일 운행이면 3,000km 이상일 때 확인. 종료거리 오타 확인용.
+// MAX_FUEL_AMOUNT       : 1회 운행기록의 주유비 기준. 150,000원 이상이면 확인.
+// 2026-12-04: 여러 날 운행은 1,000km를 넘을 수 있어 저장을 막지 않고 확인 창으로 바꿈(tripLargeValueNotes).
 const MAX_TRIP_DISTANCE_KM = 1000;
 const MAX_FUEL_AMOUNT      = 150000;
+// 운행일수: 시작일~종료일 달력 일수(양 끝 포함). 날짜가 비었거나 형식이 다르면 1일로 본다.
+function tripDayCount(from, to){
+  const re = /^\d{4}-\d{2}-\d{2}$/;
+  if(!re.test(from||'')) return 1;
+  const end = (re.test(to||'') && to > from) ? to : from;
+  const [y1,m1,d1] = from.split('-').map(Number), [y2,m2,d2] = end.split('-').map(Number);
+  const days = Math.round((Date.UTC(y2,m2-1,d2) - Date.UTC(y1,m1-1,d1)) / 86400000) + 1;
+  return Math.max(1, days);
+}
+// 큰 주행거리·주유비 확인 문구 목록(해당 없으면 빈 배열). 저장을 막지 않는다.
+function tripLargeValueNotes(dist, fuel, from, to){
+  const notes = [];
+  const days = tripDayCount(from, to), limit = MAX_TRIP_DISTANCE_KM * days;
+  if(dist >= limit) notes.push(`주행거리 ${dist.toLocaleString()}km (${days>1 ? `운행 ${days}일 기준 ` : ''}${limit.toLocaleString()}km 이상)`);
+  if(fuel >= MAX_FUEL_AMOUNT) notes.push(`주유비 ${fuel.toLocaleString()}원 (${MAX_FUEL_AMOUNT.toLocaleString()}원 이상)`);
+  return notes;
+}
+// 수정 화면용: rows [{s,e,dist,fuel,fromVal,toVal,orig}] 중 저장된 값에서 바뀐 행만 확인 대상으로 만든다
+// (이미 확인하고 저장한 큰 값 때문에 다른 행을 고칠 때마다 창이 뜨지 않게)
+function largeTripConfirmItems(rows){
+  const items = [];
+  rows.forEach(x=>{
+    const o = x.orig;
+    const unchanged = !!o && Number(o.startOdo)===x.s && Number(o.endOdo)===x.e
+      && (Number(o.fuel)||0)===x.fuel && (o.isoDate||'')===x.fromVal && (o.dateTo||o.isoDate||'')===x.toVal;
+    if(unchanged) return;
+    const notes = tripLargeValueNotes(x.dist, x.fuel, x.fromVal, x.toVal);
+    if(notes.length) items.push({label:`${x.fromVal}${x.toVal && x.toVal!==x.fromVal ? ' ~ '+x.toVal : ''} 운행`, notes});
+  });
+  return items;
+}
+// items: [{label, notes}] → 확인 창 한 번. 항목이 없거나 "계속 진행"이면 true
+async function confirmLargeTripValues(items){
+  if(!items.length) return true;
+  const msg = items.map(x=>`${x.label}: ${x.notes.join(', ')}`).join('\n');
+  return appConfirm(`입력값이 평소보다 큽니다.\n\n${msg}\n\n계기판 숫자와 주유 금액이 맞는지 확인해 주세요. 맞으면 계속 진행하세요.`, {title:'입력값 확인', okText:'계속 진행', cancelText:'다시 확인'});
+}
 
 // ============================================================
 // ★ '내 제출 기록 수정' 보안 기준값 ★
@@ -6898,7 +6935,8 @@ async function saveTripEdits(plate){
   // 편집 전 시점의 정렬본 (검증 단계에서 대차인수만 0km 예외 판정에 사용 — 저장 반영 단계에서도 재사용)
   const oldTrips=data.vehicles[plate].trips.slice().sort(tripChronoCompare);
 
-  // 저장 전 입력값 검증 (오타로 인한 비정상 거리/금액/일자 차단)
+  // 저장 전 입력값 검증 (분명한 오류는 차단, 큰 주행거리·주유비는 아래에서 확인 창)
+  const largeRows = [];
   for(const tr of table.querySelectorAll('tbody tr')){
     const startInp=tr.querySelector('[data-f="startOdo"]');
     const endInp=tr.querySelector('[data-f="endOdo"]');
@@ -6927,14 +6965,7 @@ async function saveTripEdits(plate){
       showAdminToast(`저장 실패: 종료거리(${e.toLocaleString()})가 시작거리(${s.toLocaleString()})보다 작거나 같습니다. 값을 확인해 주세요.`,'bad');
       return;
     }
-    if(dist>=MAX_TRIP_DISTANCE_KM){
-      showAdminToast(`저장 실패: 주행거리가 ${dist.toLocaleString()}km로 ${MAX_TRIP_DISTANCE_KM.toLocaleString()}km 이상입니다. 시작/종료거리 오타 여부를 확인해 주세요.`,'bad');
-      return;
-    }
-    if(fuel>=MAX_FUEL_AMOUNT){
-      showAdminToast(`저장 실패: 주유비가 ${fuel.toLocaleString()}원으로 ${MAX_FUEL_AMOUNT.toLocaleString()}원 이상입니다. 입력값을 확인해 주세요.`,'bad');
-      return;
-    }
+    largeRows.push({s, e, dist, fuel, fromVal, toVal, orig: origTrip});
     if(tripDateError(fromVal)){
       showAdminToast(`저장 실패: 시작일자 — ${tripDateError(fromVal)} (입력값: ${fromVal||'(비어있음)'})`,'bad');
       return;
@@ -6948,6 +6979,7 @@ async function saveTripEdits(plate){
       return;
     }
   }
+  if(!await confirmLargeTripValues(largeTripConfirmItems(largeRows))) return;
 
   // 편집 전 시점의 정렬본 키 목록 수집 (oldTrips는 함수 상단 검증 단계에서 이미 계산됨)
   const rowKeys=[];
@@ -10232,8 +10264,18 @@ async function submitDirectInput(){
       }
     }
     if(r.status==='점검요망' && !r.note){ showUserFormErr(`${i+1}번 운행기록: 점검요청 선택 시 비고(사유)를 입력해 주세요.`, fld('.tr-note')); return; }
-    if(r.distance >= MAX_TRIP_DISTANCE_KM){ showUserFormErr(`${i+1}번 운행기록: 주행거리가 ${r.distance.toLocaleString()}km로 ${MAX_TRIP_DISTANCE_KM.toLocaleString()}km 이상입니다. 시작/종료거리 오타 여부를 확인해 주세요.`, fld('.tr-end')); return; }
-    if(r.fuel >= MAX_FUEL_AMOUNT){ showUserFormErr(`${i+1}번 운행기록: 주유비가 ${Number(r.fuel).toLocaleString()}원으로 ${MAX_FUEL_AMOUNT.toLocaleString()}원 이상입니다. 입력값을 확인해 주세요.`, fld('.tr-fuel', '.tr-fuel-chk')); return; }
+  }
+
+  // 큰 주행거리(하루 1,000km × 운행일수)·주유비는 막지 않고 한 번 확인한다(여러 날 운행은 1,000km를 넘을 수 있음)
+  {
+    const big = rows.map((r,i)=>({i, notes: tripLargeValueNotes(Number(r.distance)||0, Number(r.fuel)||0, r.dateFrom, r.dateTo)}))
+      .filter(x=>x.notes.length);
+    if(!await confirmLargeTripValues(big.map(x=>({label:`${x.i+1}번 운행기록`, notes:x.notes})))){
+      const card = document.getElementById(rows[big[0].i].id);
+      const target = big[0].notes[0].startsWith('주행거리') ? card?.querySelector('.tr-end') : (card?.querySelector('.tr-fuel') || card?.querySelector('.tr-fuel-chk'));
+      target?.scrollIntoView({behavior:'smooth', block:'center'});
+      return;
+    }
   }
 
   // 운행자 이름 오타 확인(기존 명단에 없고 한 글자 차이·성 누락 등 유사 이름이 있으면 선택)
@@ -11394,7 +11436,8 @@ async function saveUserEdits(){
   const rows=document.querySelectorAll('#userEditBody [data-plate]');
   const err=document.getElementById('userEditErr');
 
-  // 저장 전 입력값 검증 (오타로 인한 비정상 거리/금액 차단)
+  // 저장 전 입력값 검증 (분명한 오류는 차단, 큰 주행거리·주유비는 아래에서 확인 창)
+  const ueLargeRows = [];
   for(const tr of rows){
     const fromInp=tr.querySelector('.ue-date-from');
     const toInp=tr.querySelector('.ue-date-to');
@@ -11425,14 +11468,7 @@ async function saveUserEdits(){
       if(err){ err.textContent=`저장 실패: 종료거리(${e.toLocaleString()})가 시작거리(${s.toLocaleString()})보다 작거나 같습니다. 값을 확인해 주세요.`; err.style.display='block'; }
       return;
     }
-    if(dist>=MAX_TRIP_DISTANCE_KM){
-      if(err){ err.textContent=`저장 실패: 주행거리가 ${dist.toLocaleString()}km로 ${MAX_TRIP_DISTANCE_KM.toLocaleString()}km 이상입니다. 시작/종료거리 오타 여부를 확인해 주세요.`; err.style.display='block'; }
-      return;
-    }
-    if(fuel>=MAX_FUEL_AMOUNT){
-      if(err){ err.textContent=`저장 실패: 주유비가 ${fuel.toLocaleString()}원으로 ${MAX_FUEL_AMOUNT.toLocaleString()}원 이상입니다. 입력값을 확인해 주세요.`; err.style.display='block'; }
-      return;
-    }
+    ueLargeRows.push({s, e, dist, fuel, fromVal, toVal, orig: origTripV});
     const isPersonalChk=tr.querySelector('[data-f="isPersonal"]');
     if(isPersonalChk?.checked && !fuel){
       if(err){ err.textContent='저장 실패: 개인사용 체크 시 주유비를 입력해 주세요.'; err.style.display='block'; }
@@ -11457,6 +11493,7 @@ async function saveUserEdits(){
     }
   }
   if(err) err.style.display='none';
+  if(!await confirmLargeTripValues(largeTripConfirmItems(ueLargeRows))) return;
 
   // 저장 직전 "수정 대상 차량·사고 건만" 최신 재조회 후 키 기반 매칭 (동시 수정 유실 방지).
   // 기존엔 DB 전체를 읽고 통째로 다시 써서 느리고, 그 사이 다른 사람이 제출한 기록을 덮어쓸 위험이 있었음.
