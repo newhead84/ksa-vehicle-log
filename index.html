@@ -7519,7 +7519,7 @@ function appConfirm(message, opts={}){
     div.innerHTML=`
       <div style="background:#fff;border-radius:16px;max-width:380px;width:100%;padding:22px 22px 18px;font-family:'Paperlogy',sans-serif;">
         <div style="font-size:16px;font-weight:700;color:var(--navy);margin-bottom:10px;word-break:keep-all;">${_appModalEsc(title)}</div>
-        <div style="font-size:13.5px;color:var(--ink);line-height:1.55;margin-bottom:18px;white-space:pre-line;word-break:keep-all;overflow-wrap:break-word;max-height:55vh;overflow-y:auto;">${_appModalEsc(message)}</div>
+        <div tabindex="0" style="font-size:13.5px;color:var(--ink);line-height:1.55;margin-bottom:18px;white-space:pre-line;word-break:keep-all;overflow-wrap:break-word;max-height:55vh;overflow-y:auto;">${_appModalEsc(message)}</div>
         <div style="display:flex;gap:8px;">
           <button id="appConfirmCancelBtn" style="flex:1;padding:12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;font-family:'Paperlogy',sans-serif;">${_appModalEsc(cancelText)}</button>
           <button id="appConfirmOkBtn" style="flex:1;padding:12px;border:none;border-radius:10px;background:${okColor};color:#fff;font-size:13px;font-weight:700;cursor:pointer;font-family:'Paperlogy',sans-serif;">${_appModalEsc(okText)}</button>
