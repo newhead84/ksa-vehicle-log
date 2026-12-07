@@ -1896,7 +1896,7 @@ async function fbSetIfMatch(path, value, etag){
     body: JSON.stringify(value)
   });
   if(r.status===412){ const e = new Error('동시 저장 충돌(412)'); e.conflict = true; throw e; }
-  if(!r.ok) throw new Error(`Firebase 쓰기 실패 (${r.status})`);
+  if(!r.ok){ const e = new Error(`Firebase 쓰기 실패 (${r.status})`); e.rejected = true; throw e; } // 서버가 거부(쓰이지 않음)
   return r.json();
 }
 
@@ -7657,9 +7657,9 @@ async function confirmRestore(){
     try{
       for(const t of targets){ await fbSetIfMatch(t[0], t[1], t[2]); written.push(t); }
     }catch(e){
-      // 412(확인된 거부)가 아니면 응답만 끊기고 실제로는 쓰였을 수 있어 그 노드도 되돌릴 후보에 넣는다
+      // 412·HTTP 오류(서버가 확인해 준 거부)가 아니면 응답만 끊기고 실제로는 쓰였을 수 있어 그 노드도 되돌릴 후보에 넣는다
       const cand = written.slice();
-      if(!e.conflict){ const t = targets[written.length]; if(t) cand.push([...t, 'unknown']); }
+      if(!e.conflict && !e.rejected){ const t = targets[written.length]; if(t) cand.push([...t, 'unknown']); }
       if(cand.length){
         const failed = await rollbackRestoreTargets(cand.reverse());
         if(failed.length){ e.rollbackFailed = true; e.unrolled = failed; } else e.rolledBack = true;
