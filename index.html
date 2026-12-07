@@ -7571,6 +7571,32 @@ function downloadJsonFile(obj, fileName){
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+// Firebase 저장 형태로 맞춘 비교용 값 — null·빈 객체/배열은 저장되지 않고, 배열은 번호 키 객체로 저장되므로 같게 정규화
+function fbNormalize(v){
+  if(v===null || v===undefined) return undefined;
+  if(Array.isArray(v) || (typeof v==='object')){
+    const out = {};
+    Object.keys(v).sort().forEach(k=>{ const n = fbNormalize(v[k]); if(n!==undefined) out[k]=n; });
+    return Object.keys(out).length ? out : undefined;
+  }
+  return v;
+}
+function fbSameValue(a, b){ return JSON.stringify(fbNormalize(a)) === JSON.stringify(fbNormalize(b)); }
+// 복원 중 멈췄을 때 되돌리기 — 노드마다 지금 값을 읽어, 복원한 값 그대로일 때만 조건부(if-match)로 되돌린다.
+// 그 사이 다른 사용자가 저장해 값이 달라졌으면 덮지 않고 남긴다. 한 노드가 실패해도 나머지는 계속. 반환: 못 되돌린 노드 이름
+async function rollbackRestoreTargets(cands){
+  const failed = [];
+  for(const t of cands){
+    const [path, restoredVal, , originalVal] = t;
+    try{
+      const now = await fbGetWithEtag(path);
+      if(fbSameValue(now.value, originalVal)) continue;              // 쓰이지 않았음(이미 원래 값)
+      if(!now.etag || !fbSameValue(now.value, restoredVal)){ failed.push(path); continue; } // 다른 저장이 끼어듦
+      await fbSetIfMatch(path, originalVal, now.etag);
+    }catch(e2){ failed.push(path); }
+  }
+  return failed;
+}
 let _restoreRunning=false;
 async function confirmRestore(){
   if(!_pendingRestoreData || _restoreRunning) return;
@@ -7630,9 +7656,12 @@ async function confirmRestore(){
     try{
       for(const t of targets){ await fbSetIfMatch(t[0], t[1], t[2]); written.push(t); }
     }catch(e){
-      if(written.length){
-        try{ for(const t of written.reverse()) await fbSet(t[0], t[3]); e.rolledBack = true; }
-        catch(e2){ e.rollbackFailed = true; }
+      // 412(확인된 거부)가 아니면 응답만 끊기고 실제로는 쓰였을 수 있어 그 노드도 되돌릴 후보에 넣는다
+      const cand = written.slice();
+      if(!e.conflict){ const t = targets[written.length]; if(t) cand.push(t); }
+      if(cand.length){
+        const failed = await rollbackRestoreTargets(cand.reverse());
+        if(failed.length){ e.rollbackFailed = true; e.unrolled = failed; } else e.rolledBack = true;
       }
       throw e;
     }
@@ -7642,7 +7671,7 @@ async function confirmRestore(){
     showAdminToast('복원 완료 — 데이터가 반영됐습니다.','good');
   }catch(e){
     resetBtn();
-    if(e && e.rollbackFailed){ await loadData().catch(()=>{}); appAlert('복원이 중간에 멈췄고 되돌리기도 실패해 일부만 복원됐을 수 있습니다.\n방금 내려받은 복원 전 백업 파일로 다시 복원해 주세요.\n원인: '+e.message, {title:'복원 중단', danger:true}); }
+    if(e && e.rollbackFailed){ await loadData().catch(()=>{}); appAlert('복원이 중간에 멈췄고 일부 노드를 되돌리지 못했습니다: '+e.unrolled.join(', ')+'\n(되돌리는 사이 다른 사용자가 저장했거나 통신 오류)\n방금 내려받은 복원 전 백업 파일과 화면을 비교해 필요하면 다시 복원해 주세요.\n원인: '+e.message, {title:'복원 중단', danger:true}); }
     else if(e && e.conflict){ await loadData().catch(()=>{}); appAlert('복원하는 순간 다른 사용자의 저장과 겹쳐 복원하지 않았습니다(서버 데이터는 그대로).\n[복원 실행]을 다시 눌러 주세요.', {title:'복원 보류'}); }
     else showAdminToast((e && e.rolledBack ? '복원이 중간에 멈춰 원래대로 되돌렸습니다: ' : '복원 오류: ')+e.message,'bad');
   }
