@@ -1,6 +1,6 @@
 ﻿# KSA 차량 운행정보 DB 자동 백업 (작업 스케줄러가 매일 11:00·23:00 실행)
 # - 대시보드 [데이터 백업]과 같은 형식(version 4)으로 저장 → 대시보드 [데이터 복원]으로 그대로 복원 가능
-# - 최근 7일치 보관. 새 백업이 정상 저장된 경우에만 7일 지난 파일을 지운다(실패하면 기존 파일 유지)
+# - 최근 7일치 보관 + 달마다 마지막 백업 1부는 계속 보관. 새 백업이 정상 저장된 경우에만 7일 지난 파일을 지운다(실패하면 기존 파일 유지)
 # - 사진 원본(Storage: 영수증·사고·대차): DB에 기록된 경로 중 아직 받지 않은 파일만 내려받아 photos 폴더에 보관(지우지 않음)
 # - 저장 위치: 문서\KSA-vehicle-backup
 param(
@@ -113,9 +113,18 @@ try {
   Move-Item -Force $tmp $file
 
   # 새 백업 저장이 끝난 뒤에만 오래된 백업 정리 (파일명 날짜 기준 $KeepDays일 지난 파일 삭제, 방금 만든 파일은 항상 유지)
+  # 월말 보존: 달마다 그 달의 마지막 백업 1부는 기간이 지나도 지우지 않는다(장기 보관, 한 부 약 2MB)
   $cutoff = (Get-Date).Date.AddDays(-($KeepDays - 1))
-  $old = @(Get-ChildItem $BackupDir -Filter 'ksa-vehicle-backup_*.json' | Where-Object {
-    $_.FullName -ne $file -and $_.Name -match '^ksa-vehicle-backup_(\d{4}-\d{2}-\d{2})(_\d{4})?\.json$' -and
+  $nameRx = '^ksa-vehicle-backup_(\d{4}-\d{2}-\d{2})(_\d{4})?\.json$'
+  $all = @(Get-ChildItem $BackupDir -Filter 'ksa-vehicle-backup_*.json' | Where-Object { $_.Name -match $nameRx })
+  $monthEnd = @{}   # 'yyyy-MM' -> 그 달의 마지막 파일 이름(파일명이 시간순으로 정렬됨)
+  foreach ($f in $all) {
+    $m = $f.Name.Substring(19, 7)
+    if (-not $monthEnd.ContainsKey($m) -or [string]::CompareOrdinal($f.Name, $monthEnd[$m]) -gt 0) { $monthEnd[$m] = $f.Name }
+  }
+  $old = @($all | Where-Object {
+    $_.FullName -ne $file -and $_.Name -match $nameRx -and
+    $monthEnd[$_.Name.Substring(19, 7)] -ne $_.Name -and
     [datetime]::ParseExact($Matches[1], 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) -lt $cutoff
   })
   foreach ($f in $old) { Remove-Item $f.FullName -Force }
