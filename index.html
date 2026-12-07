@@ -1896,7 +1896,7 @@ async function fbSetIfMatch(path, value, etag){
     body: JSON.stringify(value)
   });
   if(r.status===412){ const e = new Error('동시 저장 충돌(412)'); e.conflict = true; throw e; }
-  if(!r.ok){ const e = new Error(`Firebase 쓰기 실패 (${r.status})`); e.rejected = true; throw e; } // 서버가 거부(쓰이지 않음)
+  if(!r.ok){ const e = new Error(`Firebase 쓰기 실패 (${r.status})`); e.rejected = r.status>=400 && r.status<500; throw e; } // 4xx는 서버가 거부(쓰이지 않음), 5xx·게이트웨이 오류는 결과 모름
   return r.json();
 }
 
