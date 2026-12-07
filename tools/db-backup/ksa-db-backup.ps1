@@ -116,7 +116,7 @@ try {
   # 월말 보존: 달마다 그 달의 마지막 백업 1부는 기간이 지나도 지우지 않는다(장기 보관, 한 부 약 2MB)
   $cutoff = (Get-Date).Date.AddDays(-($KeepDays - 1))
   $nameRx = '^ksa-vehicle-backup_(\d{4}-\d{2}-\d{2})(_\d{4})?\.json$'
-  $all = @(Get-ChildItem $BackupDir -Filter 'ksa-vehicle-backup_*.json' | Where-Object { $_.Name -match $nameRx })
+  $all = @(Get-ChildItem $BackupDir -File -Filter 'ksa-vehicle-backup_*.json' | Where-Object { $_.Name -match $nameRx })
   $monthEnd = @{}   # 'yyyy-MM' -> 그 달의 마지막 파일 이름(파일명이 시간순으로 정렬됨)
   foreach ($f in $all) {
     $m = $f.Name.Substring(19, 7)

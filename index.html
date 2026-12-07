@@ -3838,7 +3838,13 @@ async function fetchMergedFleetData(extraYears){
 async function ensureYearLoaded(year){
   const y = Number(year);
   if(!(y>LEGACY_DATA_MAX_YEAR) || _loadedYearNodes.has(y)) return;
-  data = await fetchMergedFleetData([...Array.from(_loadedYearNodes), y]);
+  try{
+    data = await fetchMergedFleetData([...Array.from(_loadedYearNodes), y]);
+  }catch(e){
+    // 화면(월별 가동률·기간 보고서 등)에 이전 연도 결과가 남은 채 조용히 멈추지 않게 안내(다음 조회 때 다시 읽음)
+    showFirebaseWarning(`${y}년 데이터를 불러오지 못했습니다(${e.message}). 지금 화면의 결과는 ${y}년 기준이 아닐 수 있습니다. 새로고침한 뒤 다시 조회해 주세요.`);
+    throw e;
+  }
   _staleData = false;
   applyRegistryDefaults();
   applyRegionViewerFilter();
@@ -7456,7 +7462,7 @@ async function restoreData(input){
       const yearData = backup.yearData || null;
       const vehicleCount=Object.keys(parsed.vehicles).length;
       let tripCount=Object.values(parsed.vehicles).reduce((s,v)=>s+tripsToArray(v.trips).length,0);
-      if(yearData) tripCount += Object.values(yearData).reduce((s,yd)=>s+Object.values(yd.vehicles||{}).reduce((s2,v)=>s2+tripsToArray(v.trips).length,0),0);
+      if(yearData) tripCount += Object.values(yearData).reduce((s,yd)=>s+Object.values((yd&&yd.vehicles)||{}).reduce((s2,v)=>s2+tripsToArray(v.trips).length,0),0);
       showRestoreConfirm(fleetData, vehicleCount, tripCount, yearData, backup.exportedAt||null);
     }catch(err){
       showAdminToast('파일을 읽을 수 없습니다. 올바른 백업 파일인지 확인해 주세요.','bad');
@@ -7543,9 +7549,9 @@ async function fetchCurrentForRestore(extraYears){
   for(let y=LEGACY_DATA_MAX_YEAR+1; y<=curYear; y++) ys.add(y);
   const years = Array.from(ys);
   const [mainRes, ...yearRes] = await Promise.all([fbGetWithEtag(STORAGE_KEY), ...years.map(y=>fbGetWithEtag(yearNodeKey(y)))]);
-  const curYears = {}, etags = {main: mainRes.etag, years:{}};
-  years.forEach((y,i)=>{ etags.years[y]=yearRes[i].etag; if(yearRes[i].value && yearRes[i].value.vehicles) curYears[y]=yearRes[i].value; });
-  return {curMain: mainRes.value, curYears, etags};
+  const curYears = {}, rawYears = {}, etags = {main: mainRes.etag, years:{}};
+  years.forEach((y,i)=>{ etags.years[y]=yearRes[i].etag; rawYears[y]=yearRes[i].value; if(yearRes[i].value && yearRes[i].value.vehicles) curYears[y]=yearRes[i].value; });
+  return {curMain: mainRes.value, curYears, rawYears, etags};
 }
 // 복원으로 덮어쓸 노드(메인 + 백업에 든 연도) 모두 ETag를 받았는지 — 하나라도 없으면 동시 저장을 확인할 수 없음
 function restoreEtagsComplete(etags, yearKeys){
@@ -7587,7 +7593,10 @@ async function confirmRestore(){
     const now = new Date();
     const stamp = `${localDateKey(now)}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}`;
     const preName = `차량관리_복원전백업_${stamp}.json`;
-    downloadJsonFile({version:4, exportedAt:now.toISOString(), source:'pre-restore', fleetData:cur.curMain, yearData:cur.curYears}, preName);
+    // 복원이 새로 만들 연도 노드(지금 서버에 없음)는 null로 기록 — 이 파일로 되돌리면 그 노드를 지워 원래대로 돌아감
+    const preYears = {...cur.curYears};
+    Object.keys(yearData||{}).forEach(y=>{ if(!(y in preYears)) preYears[y]=null; });
+    downloadJsonFile({version:4, exportedAt:now.toISOString(), source:'pre-restore', fleetData:cur.curMain, yearData:preYears}, preName);
     // ② 사라질 기록 수를 보여 주고 한 번 더 확인
     if(runBtn) runBtn.textContent='최종 확인 대기 중…';
     const d = computeRestoreDiff(cur.curMain, cur.curYears, parsed, yearData);
@@ -7613,24 +7622,29 @@ async function confirmRestore(){
       await appAlert('확인 창을 보는 사이 다른 사용자가 새 기록을 저장했습니다.\n그 기록이 방금 받은 백업에 없으므로 복원하지 않았습니다. [복원 실행]을 다시 눌러 주세요(새로 백업하고 다시 확인합니다).', {title:'복원 보류'});
       return;
     }
-    _pendingRestoreData=null;
-    if(!yearKeys.length){
-      // 메인만 덮어씀 — 조건부 쓰기(위 확인과 쓰기 사이에 저장이 끼어들면 412로 멈춤)
-      await fbSetIfMatch(STORAGE_KEY, parsed, cur.etags.main);
-    } else {
-      // 메인 + 연도 노드 — 루트 다중 경로 PATCH 한 번으로 전부 반영되거나 전부 실패(일부만 복원되는 상태 방지).
-      // 다중 경로 쓰기는 조건부(if-match)를 쓸 수 없어, 바로 위 ETag 재확인으로 동시 저장을 거른다
-      const patch = {[STORAGE_KEY]: parsed};
-      yearKeys.forEach(y=>{ patch[yearNodeKey(y)] = yearData[y]; });
-      await fbPatch('', patch);
+    // 노드마다 조건부 쓰기(if-match: 확인 뒤 저장이 끼어들면 412로 멈춤). 중간에 멈추면 이미 쓴 노드를
+    // 복원 전 값으로 되돌려 일부만 복원된 상태로 남지 않게 한다
+    const targets = [[STORAGE_KEY, parsed, cur.etags.main, cur.curMain],
+      ...yearKeys.map(y=>[yearNodeKey(y), yearData[y]==null?null:yearData[y], cur.etags.years[y], cur.rawYears[y]==null?null:cur.rawYears[y]])];
+    const written = [];
+    try{
+      for(const t of targets){ await fbSetIfMatch(t[0], t[1], t[2]); written.push(t); }
+    }catch(e){
+      if(written.length){
+        try{ for(const t of written.reverse()) await fbSet(t[0], t[3]); e.rolledBack = true; }
+        catch(e2){ e.rollbackFailed = true; }
+      }
+      throw e;
     }
+    if(_pendingRestoreData===pending) _pendingRestoreData=null;
     document.getElementById('restoreConfirmBanner')?.remove();
     await loadData();
     showAdminToast('복원 완료 — 데이터가 반영됐습니다.','good');
   }catch(e){
     resetBtn();
-    if(e && e.conflict){ await loadData(); appAlert('복원하는 순간 다른 사용자의 저장과 겹쳐 복원하지 않았습니다(서버 데이터는 그대로).\n[복원 실행]을 다시 눌러 주세요.', {title:'복원 보류'}); }
-    else showAdminToast('복원 오류: '+e.message,'bad');
+    if(e && e.rollbackFailed){ await loadData().catch(()=>{}); appAlert('복원이 중간에 멈췄고 되돌리기도 실패해 일부만 복원됐을 수 있습니다.\n방금 내려받은 복원 전 백업 파일로 다시 복원해 주세요.\n원인: '+e.message, {title:'복원 중단', danger:true}); }
+    else if(e && e.conflict){ await loadData().catch(()=>{}); appAlert('복원하는 순간 다른 사용자의 저장과 겹쳐 복원하지 않았습니다(서버 데이터는 그대로).\n[복원 실행]을 다시 눌러 주세요.', {title:'복원 보류'}); }
+    else showAdminToast((e && e.rolledBack ? '복원이 중간에 멈춰 원래대로 되돌렸습니다: ' : '복원 오류: ')+e.message,'bad');
   }
   finally{ _restoreRunning=false; }
 }
