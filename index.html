@@ -3812,10 +3812,11 @@ async function fetchMergedFleetData(extraYears){
   // 2027년~당해년도 전부 로드 — 당해년도만 읽으면 연초 첫 입력의 "이전 종료거리"·중복/겹침 검사가
   // 직전 연도가 아닌 2026년 마지막 기록 기준으로 계산되는 문제 방지
   for(let y=LEGACY_DATA_MAX_YEAR+1; y<=curYear; y++) yearsToLoad.add(y);
-  _loadedYearNodes = new Set(yearsToLoad);
   if(yearsToLoad.size){
     const years = Array.from(yearsToLoad);
-    const results = await Promise.all(years.map(y=>fbGet(yearNodeKey(y)).catch(()=>null)));
+    // 연도 노드 읽기 실패를 빈 연도로 넘기면 그 해 기록이 화면·집계에서 조용히 빠지므로 실패는 그대로 오류로 올린다
+    // (없는 노드는 실패가 아니라 null로 온다. 2027년 규칙 누락·통신 오류를 "Firebase 연결 실패" 안내로 바로 드러냄)
+    const results = await Promise.all(years.map(y=>fbGet(yearNodeKey(y))));
     years.forEach((y,i)=>{
       const yd = results[i];
       if(!yd || !yd.vehicles) return;
@@ -3828,6 +3829,8 @@ async function fetchMergedFleetData(extraYears){
       });
     });
   }
+  // 모든 연도를 읽은 뒤에만 "불러온 연도"로 기록 — 읽기 실패 시 다음 ensureYearLoaded()가 다시 시도하도록
+  _loadedYearNodes = new Set(yearsToLoad);
   return merged;
 }
 // 화면(월별 가동율 등)에서 2027년 이후의 특정 연도를 아직 메모리에 없는데 조회하려 할 때 호출 —
@@ -7417,7 +7420,8 @@ async function backupData(){
     // 2027년 이후 연도별 노드도 함께 백업(있는 연도만 포함)
     const curYear = new Date().getFullYear();
     const yearKeys=[]; for(let y=LEGACY_DATA_MAX_YEAR+1;y<=curYear;y++) yearKeys.push(y);
-    const yearResults = yearKeys.length ? await Promise.all(yearKeys.map(y=>fbGet(yearNodeKey(y)).catch(()=>null))) : [];
+    // 연도 노드 읽기 실패를 무시하면 그 해가 빠진 백업 파일이 "백업 완료"로 남으므로 실패 시 백업 오류로 처리
+    const yearResults = yearKeys.length ? await Promise.all(yearKeys.map(y=>fbGet(yearNodeKey(y)))) : [];
     const yearData = {};
     yearKeys.forEach((y,i)=>{ if(yearResults[i] && yearResults[i].vehicles) yearData[y]=yearResults[i]; });
     const backup = {version:4, exportedAt:new Date().toISOString(), fleetData, yearData};
