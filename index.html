@@ -35,11 +35,11 @@
 <!--
 =================================================================
   CHANGELOG
+  [2026-12-25] 2027-01-01부터 새 사업장명을 날짜에 맞춰 표시(저장 데이터는 그대로, 2026년 기록은 당시 이름), 지난 실적은 당시 사업장으로 표시, 재배치 실패 뒤 재시도·시행일 예약, 사업장 일괄 이동, 현황 연도 선택 | 변경: orgNameOn()·branchForYear()·openBulkMoveModal()·saveBulkMove()·setSummaryYear() 신규, branchOnDate(), pushBranchReassignment(), changeBranch(), REGION_GROUPS
+  [2026-12-25] 관리자 수정은 바뀐 칸만 저장(그 사이 운행자가 고친 내용 유지), 총대여료·관리 차량에서 반납 차량 제외, 기간 보고서에 대여료 갱신 이력 반영, 삭제 내역 보관 실패 안내, 2028년 제헌절·추석 대체 추가 | 변경: saveTripEdits()·adminRowEdits() 신규, renderStats(), feeForMonth() 신규, deleteTrip()·archiveDeletedTrip(), KR_HOLIDAYS
   [2026-12-25] 기간 보고서: 반납 뒤 달 대여료 제외, 재배치 차량 실적은 당시 사업장으로 집계. 2027년 대체공휴일(5/3·7/19·10/11·12/27)과 노동절·제헌절을 수기 공휴일 목록에 추가 | 변경: buildPeriodReport(), branchOnDate()·retiredLastDate() 신규, KR_HOLIDAYS
   [2026-12-07] 복원 안전장치: [복원 실행] 직전 현재 서버 데이터를 파일로 자동 백업, 최종 확인 창에 백업 시점·사라질 기록 수 표시. 2027 대비: 연도 노드 읽기 실패를 조용히 넘기지 않고 오류로 표시 | 변경: confirmRestore(), showRestoreConfirm(), restoreData(), formatBackupTime()·restoreTripKey()·restoreTripMap()·computeRestoreDiff()·fetchCurrentForRestore()·restoreTargetsChanged()·downloadJsonFile() 신규, fetchMergedFleetData(), backupData()
   [2026-12-04] 여러 날 운행 1,000km 이상 제출 막힘 수정: 주행거리 기준을 하루 1,000km × 운행일수로, 넘거나 주유비 150,000원 이상이면 막지 않고 확인 창(계속 진행 시 저장). 수정 화면은 바뀐 행만 확인 | 변경: tripDayCount()·tripLargeValueNotes()·largeTripConfirmItems()·confirmLargeTripValues() 신규, submitDirectInput(), saveTripEdits(), saveUserEdits()
-  [2026-12-03] 차량 선택 시 이전 운행일·운행기간 표시(박스 맨 위 줄) + 긴 이전 행선지는 1줄 말줄임·펼치기/접기 | 변경: getLastTripMeta(), renderLastOdoHint()·formatPrevTripDate()·formatPrevTripPeriod()·updateLastDestToggle()·toggleLastDest() 신규, onVehicleSelect(), onVehicleSelectAsync(), .last-odo-hint CSS
-  [2026-11-16] 늦은입력 겹침 관리자 확인완료(lateEntryCheckedAt, 처리 대기에서 제외) | 변경: ackLateEntry(), pendingSummaryDetails(), renderPendingSummary()
   ※ 이전 변경 이력은 저장소 CHANGELOG.md 참고 (이 주석은 최근 5건만 유지)
 -->
 
@@ -467,6 +467,21 @@
   .modal-stats .ms-wide{grid-column:span 2;}
   .modal-stats .ms-wide b{white-space:nowrap;}
   /* 차량 상세: 관리자용 설정(재배치·운용중지·개시일)은 접이식 패널로 묶어 조회 정보가 먼저 보이게 함 */
+  .bulk-bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:13px;margin-bottom:8px;}
+  .bulk-bar label{display:flex;gap:6px;align-items:center;cursor:pointer;}
+  .bulk-bar select,.bulk-form select,.bulk-form input{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;font-family:'Paperlogy';background:#fff;}
+  .bulk-list{max-height:min(320px,40vh);overflow:auto;border:1px solid var(--line);border-radius:8px;}
+  .bulk-row{display:flex;gap:10px;align-items:center;padding:9px 12px;font-size:13px;border-bottom:1px solid var(--line);cursor:pointer;}
+  .bulk-bar select,.bulk-form select{-webkit-appearance:auto;appearance:auto;}
+  .bulk-row input,.bulk-bar input{width:18px;height:18px;padding:0;flex:none;-webkit-appearance:checkbox;appearance:auto;accent-color:var(--navy);cursor:pointer;}
+  .bulk-row:last-child{border-bottom:none;}
+  .bulk-main{flex:1;min-width:0;}
+  .bulk-org{text-align:right;word-break:keep-all;}
+  .bulk-org small{display:block;color:var(--accent);font-size:11px;}
+  .bulk-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:12px;}
+  .bulk-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);min-width:0;}
+  .bulk-form select,.bulk-form input{width:100%;color:var(--ink);}
+  .bulk-msg{font-size:13px;margin-top:10px;word-break:keep-all;}
   .veh-admin-panel{border:1px solid var(--line);border-radius:12px;margin:0 0 16px;background:var(--card);}
   .veh-admin-panel > summary{cursor:pointer;list-style:none;padding:11px 14px;font-size:13px;font-weight:600;color:var(--navy);display:flex;align-items:center;gap:8px;flex-wrap:wrap;user-select:none;}
   .veh-admin-panel > summary::-webkit-details-marker{display:none;}
@@ -1207,6 +1222,7 @@
     <section class="dash-card">
     <div class="section-head">
       <h2 class="collapsible-title" onclick="toggleSection(this)"><span class="chevron">▾</span>지역구분별 가동현황</h2>
+      <div class="month-controls"><label class="muted" style="font-size:12px;">연도</label><select class="summary-year" onchange="setSummaryYear(this.value)"></select></div>
     </div>
     <div class="section-body" id="regionSummaryWrap">
       <div id="regionSummary"></div>
@@ -1246,6 +1262,7 @@
     <section class="dash-card">
     <div class="section-head">
       <h2 class="collapsible-title" onclick="toggleSection(this)"><span class="chevron rot">▾</span>운행자별 사용 현황</h2>
+      <div class="month-controls"><label class="muted" style="font-size:12px;">연도</label><select class="summary-year" onchange="setSummaryYear(this.value)"></select></div>
     </div>
     <div class="section-body collapsed" id="driverSummaryWrap">
       <input class="search-box" id="driverSearchBox" placeholder="운행자 이름 검색…" oninput="renderDriverSummary()" style="margin-bottom:12px;max-width:280px;">
@@ -1306,6 +1323,7 @@
       </div>
       <button id="inactiveToggleBtn" class="reset-btn" style="font-size:12px;flex-shrink:0;" onclick="toggleInactive()">운용중지 포함</button>
       <button id="addVehicleBtn" class="reset-btn" onclick="openAddVehicleModal()" style="border-color:var(--navy);color:var(--navy);font-size:12px;flex-shrink:0;">+ 차량 추가</button>
+      <button id="bulkMoveBtn" class="reset-btn" onclick="openBulkMoveModal()" style="border-color:var(--navy);color:var(--navy);font-size:12px;flex-shrink:0;">사업장 일괄 이동</button>
       <button id="qrBulkPdfBtn" class="reset-btn" onclick="printAllQrCodes()" style="border-color:#17593d;color:#17593d;font-size:12px;flex-shrink:0;">📄 QR 일괄 PDF 다운로드</button>
       <input class="search-box" id="searchBox" placeholder="차량번호 또는 지역본부 검색…" oninput="renderVehicles()" style="flex:1;min-width:140px;">
     </div>
@@ -2564,6 +2582,32 @@ const FLEET_REGISTRY = [
 const REGISTRY_MAP = {};
 FLEET_REGISTRY.forEach(v=>REGISTRY_MAP[v.plate]=v);
 
+// ── 사업장명 변경 (2027-01-01 시행) ─────────────────────────────────────────
+// DB에 저장된 이름은 고치지 않고 날짜에 맞는 이름으로 바꿔 쓴다: 시행일 전 기록은 옛 이름, 시행일부터는 새 이름.
+// 차량의 현재 소속(v.branch)은 불러올 때 오늘 이름으로 맞춘다(syncOrgNames). 운행기록·재배치 이력은 저장된 그대로 두고 표시할 때만 바꾼다.
+const ORG_RENAME_DATE = '2027-01-01';
+const ORG_NEW_NAME = new Map([
+  ["DT센터","본사"],["퓨처캠","강남에듀센터"],
+  ["경기강원지역본부","경기지역본부"],["충북지역본부","충북강원지역본부"],["광주전남제주지역본부","전남광주제주지역본부"]
+]);
+const ORG_OLD_NAME = new Map(Array.from(ORG_NEW_NAME, ([o,n])=>[n,o]));
+function orgNameOn(name, dateIso){
+  const names = (dateIso||todayLocalISO())>=ORG_RENAME_DATE ? ORG_NEW_NAME : ORG_OLD_NAME;
+  return names.get(name) || name;
+}
+function orgNameNow(name){ return orgNameOn(name, todayLocalISO()); }
+function orgKey(name){ return ORG_OLD_NAME.get(name) || name; } // 옛 이름·새 이름을 같은 사업장으로 비교하는 기준값
+function sameOrg(a,b){ return orgKey(a||'')===orgKey(b||''); }
+// 사업장 검색: 지금 이름에 포함되거나, 바뀌기 전 이름을 그대로 입력한 경우
+function orgMatches(branch, q){
+  const b = branch||'', old = orgKey(b);
+  return b.includes(q) || (old!==b && (old===q || branchShortLabel(old)===q));
+}
+// 재배치 선택 목록: 시행일 전에는 바뀔 이름도 함께 보여 준다
+function orgOptionLabel(b){ const n = orgNameOn(b, ORG_RENAME_DATE); return n===b ? b : `${b} (2027년부터 ${n})`; }
+const ORG_RENAMED = todayLocalISO()>=ORG_RENAME_DATE;
+
+// 정렬 순서는 옛 이름 기준으로 적고 orgKey()로 비교한다. 강원지부는 2027년부터 충북강원지역본부 소속
 const ORG_ORDER = [
   "DT센터","퓨처캠",
   "경기강원지역본부","강원지부","인천지역본부",
@@ -2571,7 +2615,11 @@ const ORG_ORDER = [
   "대구경북지역본부","부산지역본부","경남지역본부",
   "울산지역본부","광주전남제주지역본부","전북지역본부"
 ];
-function orgOrderIndex(b){ const i=ORG_ORDER.indexOf(b); return i===-1?999:i; }
+if(ORG_RENAMED){
+  ORG_ORDER.splice(ORG_ORDER.indexOf("강원지부"),1);
+  ORG_ORDER.splice(ORG_ORDER.indexOf("충북지역본부")+1,0,"강원지부");
+}
+function orgOrderIndex(b){ const i=ORG_ORDER.indexOf(orgKey(b)); return i===-1?999:i; }
 function compareByOrg(a,b){ const ia=orgOrderIndex(a),ib=orgOrderIndex(b); return ia!==ib?ia-ib:a.localeCompare(b); }
 
 // 사업장명 축약 표기 (요청: 2026-08-04, 차량별 비교차트 라벨용)
@@ -2589,19 +2637,19 @@ function branchShortLabel(branch){
 
 // 지역본부별 열람전용 링크 설정 (요청: 2026-07-26)
 // - DT센터/퓨처캠/국가기술표준원(파견)은 지역본부 링크 대상에서 제외
-// - 강원지부는 경기강원지역본부에, 충남지부는 대전세종충남지역본부에 포함시켜 함께 조회되도록 함
+// - 강원지부는 경기강원지역본부에(2027년부터는 충북강원지역본부에), 충남지부는 대전세종충남지역본부에 포함시켜 함께 조회되도록 함
 // - token은 추측/열거를 막기 위한 무작위 문자열이며, region 파라미터에 그대로 노출된다는 점에 유의
 //   (완전한 서버 인증이 아닌 순수 클라이언트 구조이므로, 페이지 소스를 열람하면 전체 토큰 확인은 가능함)
 const REGION_GROUPS = {
-  'cfa9cb007059': { label:'경기강원지역본부', branches:['경기강원지역본부','강원지부'] },
+  'cfa9cb007059': ORG_RENAMED ? { label:'경기지역본부', branches:['경기지역본부'] } : { label:'경기강원지역본부', branches:['경기강원지역본부','강원지부'] },
   '278ad79fc9e5': { label:'인천지역본부', branches:['인천지역본부'] },
   '8449f098f9ab': { label:'대전세종충남지역본부', branches:['대전세종충남지역본부','충남지부'] },
-  'd7759acdceb1': { label:'충북지역본부', branches:['충북지역본부'] },
+  'd7759acdceb1': ORG_RENAMED ? { label:'충북강원지역본부', branches:['충북강원지역본부','강원지부'] } : { label:'충북지역본부', branches:['충북지역본부'] },
   'e250c9b702fd': { label:'대구경북지역본부', branches:['대구경북지역본부'] },
   '3ab3ef255dd7': { label:'부산지역본부', branches:['부산지역본부'] },
   '9c8fd52fd6a5': { label:'경남지역본부', branches:['경남지역본부'] },
   '8818d6cfa99d': { label:'울산지역본부', branches:['울산지역본부'] },
-  'b466a8a22b85': { label:'광주전남제주지역본부', branches:['광주전남제주지역본부'] },
+  'b466a8a22b85': { label:orgNameNow('광주전남제주지역본부'), branches:[orgNameNow('광주전남제주지역본부')] },
   '8e5eb3fa6472': { label:'전북지역본부', branches:['전북지역본부'] }
 };
 const REGION_ORDER = ['cfa9cb007059','278ad79fc9e5','8449f098f9ab','d7759acdceb1','e250c9b702fd','3ab3ef255dd7','9c8fd52fd6a5','8818d6cfa99d','b466a8a22b85','8e5eb3fa6472'];
@@ -2880,7 +2928,7 @@ function applyViewerModeUI(){
   });
   // 상단 관리자 툴바(admin-topbar-actions) 밖에 있는 차량목록 영역의 관리 전용 버튼(차량추가/QR PDF)은
   // 화이트리스트 대상 컨테이너 밖이라 위 로직으로 잡히지 않으므로 별도로 숨김 처리
-  ['addVehicleBtn','qrBulkPdfBtn','fineSection'].forEach(id=>{
+  ['addVehicleBtn','bulkMoveBtn','qrBulkPdfBtn','fineSection'].forEach(id=>{
     const el = document.getElementById(id);
     if(el) el.style.display = 'none';
   });
@@ -3146,7 +3194,7 @@ function openRegionUrlModal(){
   }).join('');
   document.getElementById('modalBody').innerHTML = `
     <div class="modal-head">
-      <div><div class="plate-big" style="font-size:18px;">지역본부별 열람URL</div><div class="muted" style="font-size:12px;word-break:keep-all;overflow-wrap:break-word;">지역별 링크는 해당 지역본부(강원지부·충남지부 포함)의 정보만 열람되며, 다른 사업장의 운행정보는 보이지 않습니다. 전체 지역본부 통합 링크는 10개 지역본부를 모두 합쳐서 보여주되, DT센터·퓨처캠 등 본사 소속 차량은 제외됩니다.</div></div>
+      <div><div class="plate-big" style="font-size:18px;">지역본부별 열람URL</div><div class="muted" style="font-size:12px;word-break:keep-all;overflow-wrap:break-word;">지역별 링크는 해당 지역본부(강원지부·충남지부 포함)의 정보만 열람되며, 다른 사업장의 운행정보는 보이지 않습니다. 전체 지역본부 통합 링크는 10개 지역본부를 모두 합쳐서 보여주되, ${orgNameNow('DT센터')}·${orgNameNow('퓨처캠')} 등 지역본부가 아닌 사업장의 차량은 제외됩니다.</div></div>
       <button class="close-x" onclick="closeModal()">✕</button>
     </div>
     <div class="region-url-list">${allRow}${rows}</div>
@@ -3258,8 +3306,9 @@ const KR_HOLIDAYS = new Set([
   '2028-05-05',                                           // 어린이날
   '2028-05-02',                                           // 부처님오신날
   '2028-06-06',                                           // 현충일
+  '2028-07-17',                                           // 제헌절
   '2028-08-15',                                           // 광복절
-  '2028-10-02','2028-10-03','2028-10-04',                 // 추석 연휴
+  '2028-10-02','2028-10-03','2028-10-04','2028-10-05',    // 추석 연휴(10/3 개천절 겹침)·대체
   '2028-10-09',                                           // 한글날
   '2028-12-25',                                           // 크리스마스
 ]);
@@ -3303,8 +3352,9 @@ const KR_HOLIDAY_NAMES = {
   '2028-05-02':'부처님오신날',
   '2028-05-05':'어린이날',
   '2028-06-06':'현충일',
+  '2028-07-17':'제헌절',
   '2028-08-15':'광복절',
-  '2028-10-02':'추석 연휴','2028-10-03':'추석 연휴','2028-10-04':'추석 연휴','2028-10-09':'한글날',
+  '2028-10-02':'추석 연휴','2028-10-03':'추석 연휴','2028-10-04':'추석 연휴','2028-10-05':'추석 대체','2028-10-09':'한글날',
   '2028-12-25':'크리스마스',
 };
 // [2026-08-05 수정] 기존에는 d.toISOString()으로 UTC 변환하여 KST 자정 기준 Date를 넣으면 하루 전
@@ -3611,8 +3661,9 @@ function monthlyUtilForPlate(plate,year){
     const mm=manual[m];
     if(mm){
       // mm.branch: 엑셀 수기기록 업로드 시 해당 월에 지정된 지역구분(재배치로 소속이 바뀐 경우 과거 소속을
-      // 그대로 유지하기 위함). 값이 없으면(과거 업로드분 등) 현재 소속(v.branch)으로 간주.
-      out.push({month:m,used:null,total:null,rate:Number(mm.rate)||0,distance:Number(mm.distance)||0,manual:true,branch:mm.branch||v.branch||''});
+      // 그대로 유지하기 위함). 값이 없으면(과거 업로드분 등) 재배치 이력 기준 그 달 말 소속으로 간주.
+      const monthEnd=monthRangeIso(Number(year),m).endIso;
+      out.push({month:m,used:null,total:null,rate:Number(mm.rate)||0,distance:Number(mm.distance)||0,manual:true,branch: mm.branch ? orgNameOn(mm.branch, monthEnd) : branchOnDate(v, monthEnd)});
       continue;
     }
     if(Number(year)>curY||(Number(year)===curY&&m>curM)){
@@ -3789,7 +3840,21 @@ async function ensureYearsLoadedFor(isoList){
   for(const y of ys) await ensureYearLoaded(y);
 }
 // 등록 차량(FLEET_REGISTRY) 기본값 보정 — 서버에 노드가 없는 차량 추가, trips 배열 보장 등
+// 차량의 현재 소속을 오늘 기준으로 맞춘다(메모리만, 저장하지 않음): 시행일이 된 재배치 예정 반영 → 오늘 쓰는 사업장명
+function applyScheduledMoves(v){
+  if(!v || !Array.isArray(v.branchHistory)) return;
+  const today = todayLocalISO();
+  v.branchHistory.filter(h=>h && h.scheduled && h.date<=today).sort((a,b)=>a.date.localeCompare(b.date))
+    .forEach(h=>{ h.from = v.branch||h.from; v.branch = h.branch; delete h.scheduled; });
+}
+function syncVehicleOrg(v){
+  if(!v) return;
+  applyScheduledMoves(v);
+  if(v.branch) v.branch = orgNameNow(v.branch);
+}
 function applyRegistryDefaults(){
+  FLEET_REGISTRY.forEach(v=>{ v.branch = orgNameNow(v.branch); });
+  Object.values(data.vehicles).forEach(syncVehicleOrg);
   FLEET_REGISTRY.forEach(v=>{
     if(!data.vehicles[v.plate]) data.vehicles[v.plate]={model:v.model,branch:v.branch,originalBranch:v.branch,active:true,trips:[],...(v.fee!==undefined?{fee:v.fee}:{}),...(v.serviceStartDate?{serviceStartDate:v.serviceStartDate}:{}),...(v.contractStartDate?{contractStartDate:v.contractStartDate}:{}),...(v.contractEndDate?{contractEndDate:v.contractEndDate}:{})};
     else{
@@ -3882,7 +3947,7 @@ function applyRegionViewerFilter(){
   const allowedBranches = REGION_GROUPS[viewerRegionToken]?.branches || [];
   const filtered = {};
   Object.keys(data.vehicles).forEach(plate=>{
-    if(allowedBranches.includes(data.vehicles[plate].branch)) filtered[plate] = data.vehicles[plate];
+    if(allowedBranches.some(b=>sameOrg(b, data.vehicles[plate].branch))) filtered[plate] = data.vehicles[plate];
   });
   data.vehicles = filtered;
 }
@@ -3951,6 +4016,7 @@ async function refreshVehicleFromStorage(plate){
     let trips = tripsToArray(legacyRes.value);
     yearRes.forEach(yr=>{ trips = trips.concat(tripsToArray(yr.value)); });
     data.vehicles[plate] = {...remote, trips};
+    syncVehicleOrg(data.vehicles[plate]);
   }
   const v = REGISTRY_MAP[plate];
   if(v){
@@ -4122,7 +4188,7 @@ function downloadContractTemplate(){
     const v=data.vehicles[p];
     return {'차량번호':p,'차종':v.model||'','지역구분':v.branch||'','계약시작일':v.contractStartDate||'','계약종료일':v.contractEndDate||'','월대여료(원)':v.fee!=null?Number(v.fee):'','이전차량번호':''};
   });
-  rows.push({'차량번호':'(예시)신규차량번호','차종':'AVANTE CN7 (G)1.6 모던 2WD AT','지역구분':'경기강원지역본부','계약시작일':'2029-09-01','계약종료일':'2033-09-01','월대여료(원)':430000,'이전차량번호':'(교체되는 경우만) 기존 차량번호'});
+  rows.push({'차량번호':'(예시)신규차량번호','차종':'AVANTE CN7 (G)1.6 모던 2WD AT','지역구분':orgNameNow('경기강원지역본부'),'계약시작일':'2029-09-01','계약종료일':'2033-09-01','월대여료(원)':430000,'이전차량번호':'(교체되는 경우만) 기존 차량번호'});
   const ws=XLSX.utils.json_to_sheet(rows);
   ws['!cols']=[{wch:16},{wch:30},{wch:18},{wch:12},{wch:12},{wch:12},{wch:20}];
   const wb=XLSX.utils.book_new();
@@ -4162,7 +4228,7 @@ async function applyContractImport(rows,resultEl){
     if(seen.has(plate)){ errors.push(`${rowNum}행: 차량번호 '${plate}'가 중복됩니다.`); return; }
     seen.add(plate);
     const model=String(r['차종']||'').trim();
-    const branch=String(r['지역구분']||'').trim();
+    const branch=orgNameNow(String(r['지역구분']||'').trim());
     const contractStartDate=String(r['계약시작일']||'').trim();
     const contractEndDate=String(r['계약종료일']||'').trim();
     const feeRaw=r['월대여료(원)'];
@@ -4322,7 +4388,7 @@ function accidentCardHtml(a){
     <div style="font-size:12.5px;color:var(--ink);line-height:1.7;">
       <div><span class="muted">사고일시</span> ${escapeHtml(formatAccidentDateTime(a.occurredAt))}</div>
       <div><span class="muted">장소</span> ${escapeHtml(a.location?.manualNote || a.location?.address || '-')}</div>
-      <div><span class="muted">접수자</span> ${escapeHtml(a.reportedBy?.name||'-')} ${a.reportedBy?.org?('· '+escapeHtml(a.reportedBy.org)):''}</div>
+      <div><span class="muted">접수자</span> ${escapeHtml(a.reportedBy?.name||'-')} ${a.reportedBy?.org?('· '+escapeHtml(orgNameOn(a.reportedBy.org, String(a.occurredAt||'').slice(0,10)))):''}</div>
       <div style="word-break:keep-all;overflow-wrap:break-word;"><span class="muted">사고내용</span> ${escapeHtml(a.description||'-')}</div>
       ${a.actionNotes?`<div style="word-break:keep-all;overflow-wrap:break-word;"><span class="muted">처리메모</span> ${escapeHtml(a.actionNotes)}</div>`:''}
     </div>
@@ -4346,7 +4412,7 @@ function renderAccidentHistory(){
   if(badgeEl) badgeEl.textContent = list.length ? `${list.length}건` : '';
   if(q){
     list = list.filter(a=>{
-      const hay = [a.ourVehicle?.plate, a.ourVehicle?.org, a.ourVehicle?.model, a.reportedBy?.name, a.reportedBy?.org].filter(Boolean).join(' ').toLowerCase();
+      const hay = [a.ourVehicle?.plate, a.ourVehicle?.org, a.ourVehicle?.model, a.reportedBy?.name, a.reportedBy?.org, orgNameOn(a.ourVehicle?.org, String(a.occurredAt||'').slice(0,10))].filter(Boolean).join(' ').toLowerCase();
       return hay.includes(q);
     });
   }
@@ -4480,15 +4546,17 @@ function renderStats(){
   // 총대여료 합계: 현재 화면에 노출된 차량(plates) 기준 월대여료 합산.
   // 지역본부별 열람전용 링크는 applyRegionViewerFilter()가 data.vehicles 자체를 해당 지역 차량으로
   // 이미 제한해두므로, 여기서 별도 지역 필터링 없이 plates만 순회해도 자동으로 해당 사업장 기준 합계가 됨.
-  const totalFee=plates.reduce((s,p)=>s+(Number(data.vehicles[p].fee)||0),0);
+  // 운용중지(반납) 차량은 대여료·관리 차량 수에서 제외(운행 거리·건수·주유비에는 지난 실적으로 계속 포함)
+  const activePlates=plates.filter(p=>data.vehicles[p].active!==false);
+  const totalFee=activePlates.reduce((s,p)=>s+(Number(data.vehicles[p].fee)||0),0);
   document.getElementById('statStrip').innerHTML=`
     <div class="stat-card stat-wide"><div class="label" style="display:flex;align-items:center;gap:6px;"><select id="statPeriodSel" aria-label="통계 기간" onchange="statPeriod=this.value;renderStats()" style="font-family:'Paperlogy';font-size:12px;font-weight:700;color:var(--navy);border:1px solid var(--line);border-radius:6px;padding:2px 4px;background:#fff;">${Object.keys(STAT_PERIOD_LABEL).map(k=>`<option value="${k}"${k===statPeriod?' selected':''}>${STAT_PERIOD_LABEL[k]}</option>`).join('')}</select>운행거리</div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;"><div class="odometer">${digits(totalDist)}<span class="odo-unit">km</span></div><div class="delta" style="margin-top:0;white-space:nowrap;">개인 ${personalDist.toLocaleString()}km</div></div></div>
-    <div class="stat-card"><div class="label">관리 차량</div><div class="stat-plain">${plates.length}<span style="font-size:13px;color:var(--muted);"> 대</span></div></div>
+    <div class="stat-card"><div class="label">관리 차량</div><div class="stat-plain">${activePlates.length}<span style="font-size:13px;color:var(--muted);"> 대</span></div></div>
     <div class="stat-card"><div class="label">${pl} 운행 건수</div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;"><div class="stat-plain">${totalTrips}<span style="font-size:13px;color:var(--muted);"> 건</span></div><div class="delta" style="margin-top:0;white-space:nowrap;">개인 ${personalTrips}건</div></div></div>
     <div class="stat-card stat-wide"><div class="label">${pl} 주유비</div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;"><div class="stat-plain">${totalFuel.toLocaleString()}<span style="font-size:13px;color:var(--muted);"> 원</span></div><div class="delta" style="margin-top:0;white-space:nowrap;">개인 ${personalFuel.toLocaleString()}원</div></div></div>
     <div class="stat-card stat-wide"><div class="label">총대여료 합계</div><div class="stat-plain">${totalFee.toLocaleString()}<span style="font-size:13px;color:var(--muted);"> 원</span></div></div>
   `;
-  document.getElementById('vehicleCount').textContent=plates.length;
+  document.getElementById('vehicleCount').textContent=activePlates.length;
 }
 
 let monthlyYear=null;
@@ -4504,7 +4572,7 @@ async function renderMonthly(year){
   sel.value=monthlyYear;
   const plates=Object.keys(data.vehicles);
   const byBranch={};
-  plates.forEach(p=>{const b=data.vehicles[p].branch||'미배정';if(!byBranch[b])byBranch[b]=[];byBranch[b].push(p);});
+  plates.forEach(p=>{const b=branchForYear(data.vehicles[p],monthlyYear);if(!byBranch[b])byBranch[b]=[];byBranch[b].push(p);});
   const branches=Object.keys(byBranch).sort(compareByOrg);
   const monthLabels=['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
   let rowsHtml='';
@@ -4569,7 +4637,7 @@ function renderMonthlyCompareChart(year){
   if(!el) return;
   const plates=Object.keys(data.vehicles);
   const byBranch={};
-  plates.forEach(p=>{const b=data.vehicles[p].branch||'미배정';if(!byBranch[b])byBranch[b]=[];byBranch[b].push(p);});
+  plates.forEach(p=>{const b=branchForYear(data.vehicles[p],year);if(!byBranch[b])byBranch[b]=[];byBranch[b].push(p);});
   const branches=Object.keys(byBranch).sort(compareByOrg);
   const perVehicleMonthly={};
   plates.forEach(p=>{ perVehicleMonthly[p]=monthlyUtilForPlate(p,year); });
@@ -4597,7 +4665,7 @@ function renderMonthlyCompareChart(year){
     perVehicleMonthly[p].forEach(rec=>{
       if(rec&&!rec.beforeService&&!rec.futureMonth&&!rec.noData){ rateSum+=rec.rate||0; distSum+=rec.distance||0; validCnt++; }
     });
-    if(validCnt>0) vehicleSummary.push({plate:p,branch:data.vehicles[p].branch||'미배정',avgRate:rateSum/validCnt,avgDist:distSum/validCnt});
+    if(validCnt>0) vehicleSummary.push({plate:p,branch:branchForYear(data.vehicles[p],year),avgRate:rateSum/validCnt,avgDist:distSum/validCnt});
   });
   if(!branchSummary.length){
     el.innerHTML=`<div class="muted" style="text-align:center;padding:20px;">데이터가 없습니다</div>`;
@@ -4743,7 +4811,7 @@ function scrollToVehicleGroup(branch){
   requestAnimationFrame(()=>{
     const heads=document.querySelectorAll('#vehicleArea .region-group-head');
     let target=null;
-    heads.forEach(h=>{ if(h.dataset.branch===branch) target=h; });
+    heads.forEach(h=>{ if(sameOrg(h.dataset.branch, branch)) target=h; });
     if(target) target.scrollIntoView({behavior:'smooth',block:'start'});
   });
 }
@@ -4799,36 +4867,57 @@ function vehicleStatsOf(plate, businessOnly){
 // "YYYY-MM-DD" → "YY-MM-DD" (지역구분별 가동현황 표 전용 축약 표기)
 function shortYMD(dateStr){ return dateStr?String(dateStr).slice(2):''; }
 
+// 지역구분별 가동현황·운행자별 사용 현황·차량카드 주사용자의 집계 연도('all'이면 전체 누적). 기본값은 올해
+let summaryYear=null;
+function inSummaryYear(d){ return summaryYear==='all' || String(d||'').startsWith(summaryYear+'-'); }
+function syncSummaryYearSelects(){
+  if(!summaryYear) summaryYear=todayLocalISO().slice(0,4);
+  const html=availableYears().slice().reverse().map(y=>`<option value="${y}"${y===summaryYear?' selected':''}>${y}년</option>`).join('')+`<option value="all"${summaryYear==='all'?' selected':''}>전체 누적</option>`;
+  document.querySelectorAll('.summary-year').forEach(el=>{ el.innerHTML=html; });
+}
+async function setSummaryYear(y){
+  if(y!=='all' && Number(y)>LEGACY_DATA_MAX_YEAR) await ensureYearLoaded(y);
+  summaryYear=y;
+  renderVehicles();
+}
 function renderRegionSummary(){
+  syncSummaryYearSelects();
   const plates=Object.keys(data.vehicles);
-  // 차량수: 현재 배치 기준(활성만)
+  // 고른 연도의 소속·이름으로 묶는다(올해·전체 누적은 현재 소속, 지난 연도는 그해 말 소속)
+  const placedBranch=v=>summaryYear==='all' ? (v.branch||'미배정') : branchForYear(v,summaryYear);
+  // 차량수: 배치 기준(활성만)
   const carsByBranch={};
-  plates.filter(p=>data.vehicles[p].active!==false).forEach(p=>{const b=data.vehicles[p].branch||'미배정';if(!carsByBranch[b])carsByBranch[b]=0;carsByBranch[b]++;});
-  // 렌탈계약정보: 현재 배치 기준(활성 차량만) 집계
+  plates.filter(p=>data.vehicles[p].active!==false).forEach(p=>{const b=placedBranch(data.vehicles[p]);if(!carsByBranch[b])carsByBranch[b]=0;carsByBranch[b]++;});
+  // 렌탈계약정보: 배치 기준(활성 차량만) 집계
   // - 계약개시일/종료일: 지역 내 대수가 가장 많은(대표) 계약기간 1건만 표시
   // - 월대여료(원): 지역 내 전체 차량 월대여료 합계
   const contractByBranch={};
   plates.filter(p=>data.vehicles[p].active!==false).forEach(p=>{
     const v=data.vehicles[p];
-    const b=v.branch||'미배정';
+    const b=placedBranch(v);
     if(!contractByBranch[b]) contractByBranch[b]={feeSum:0,periods:{}};
     contractByBranch[b].feeSum+=Number(v.fee)||0;
     const key=`${v.contractStartDate||''}~${v.contractEndDate||''}`;
     if(!contractByBranch[b].periods[key]) contractByBranch[b].periods[key]={count:0,start:v.contractStartDate||'',end:v.contractEndDate||''};
     contractByBranch[b].periods[key].count++;
   });
-  // 운행통계: branchAtTime 기준 (당시 소속)
+  // 운행통계: 당시 소속 기준(재배치 이력 → 기록에 저장된 소속). 전체 누적은 이름이 바뀐 사업장을 지금 이름 한 줄로 합침
   // 개인사용(주말·공휴일)·출퇴근사용(단신부임자 급여공제)·대차인수/반납 체크 건은 공식 업무용 가동현황에서 전체 제외
   // (대차기간 중 별도 운행기록은 정상 운행으로 간주해 포함)
   const tripsByBranch={};
   plates.forEach(p=>(data.vehicles[p].trips||[]).forEach(t=>{
     if(t.isPersonal||t.isCommute||t.isDaeChaPickup||t.isDaeChaReturn) return;
-    const b=t.branchAtTime||data.vehicles[p].branch||'미배정';
+    const dates=(t.usageDates||[]).filter(inSummaryYear);
+    if(!inSummaryYear(t.isoDate) && !dates.length) return;
+    const then=branchOnDate(data.vehicles[p], inSummaryYear(t.isoDate)?t.isoDate:dates[0], t.branchAtTime);
+    const b=summaryYear==='all'?orgNameNow(then):then;
     if(!tripsByBranch[b])tripsByBranch[b]={dist:0,fuel:0,count:0,usageDates:[]};
-    tripsByBranch[b].dist+=Number(t.distance)||0;
-    tripsByBranch[b].fuel+=Number(t.fuel)||0;
-    tripsByBranch[b].count++;
-    (t.usageDates||[]).forEach(d=>tripsByBranch[b].usageDates.push(d));
+    if(inSummaryYear(t.isoDate)){ // 거리·주유비·건수는 운행 시작일 기준, 가동율은 운행한 날짜 기준
+      tripsByBranch[b].dist+=Number(t.distance)||0;
+      tripsByBranch[b].fuel+=Number(t.fuel)||0;
+      tripsByBranch[b].count++;
+    }
+    dates.forEach(d=>tripsByBranch[b].usageDates.push(d));
   }));
   const allBranches=new Set([...Object.keys(carsByBranch),...Object.keys(tripsByBranch)]);
   const branches=Array.from(allBranches).sort(compareByOrg);
@@ -4850,10 +4939,11 @@ function renderRegionSummary(){
 }
 
 // 차량 전체를 순회하며 운행기록을 운행자(t.user) 기준으로 집계
-function driverSummaryMap(){
+function driverSummaryMap(yearOnly){
   const map={};
   Object.keys(data.vehicles).forEach(p=>{
     (data.vehicles[p].trips||[]).forEach(t=>{
+      if(yearOnly && !inSummaryYear(t.isoDate)) return;
       const name=(t.user||'').trim()||'(미입력)';
       if(!map[name]) map[name]={count:0,dist:0,fuel:0,personal:0,commute:0,lastDate:'',plates:new Set()};
       const m=map[name];
@@ -4870,9 +4960,10 @@ function driverSummaryMap(){
 }
 
 // 특정 차량의 주사용자(운행건수 기준 상위 n명, 기본 3명) 계산 — 전체 운행기록(개인/출퇴근 포함) 기준
-function topDriversForPlate(plate,n){
+function topDriversForPlate(plate,n,year){
   n=n||3;
-  const trips=(data.vehicles[plate]&&data.vehicles[plate].trips)||[];
+  const all=(data.vehicles[plate]&&data.vehicles[plate].trips)||[];
+  const trips=(year && year!=='all') ? all.filter(t=>t && String(t.isoDate||'').startsWith(year+'-')) : all;
   const map={};
   trips.forEach(t=>{
     const name=(t.user||'').trim();
@@ -4887,7 +4978,7 @@ function topDriversForPlate(plate,n){
 
 // 월별 가동율 표의 "주사용자" 셀 HTML (순위별 줄바꿈 표기)
 function topDriversCellHtml(plate){
-  const top=topDriversForPlate(plate,3);
+  const top=topDriversForPlate(plate,3,monthlyYear);
   if(!top.length) return `<td class="month-cell top-driver-cell m-none">–</td>`;
   const names=top.map(d=>escapeHtml(d.name)).join(', ');
   return `<td class="month-cell top-driver-cell">${names}</td>`;
@@ -4895,14 +4986,14 @@ function topDriversCellHtml(plate){
 
 // 공용차량 현황 카드의 주사용자 라벨 HTML (운행기록 없으면 빈 문자열 반환)
 function topDriversTagHtml(plate){
-  const top=topDriversForPlate(plate,3);
+  const top=topDriversForPlate(plate,3,summaryYear);
   if(!top.length) return '';
   const label=top.map(d=>escapeHtml(d.name)).join(', ');
   return `<div class="top-drivers-tag">주사용자 : ${label}</div>`;
 }
 
 function renderDriverSummary(){
-  const map=driverSummaryMap();
+  const map=driverSummaryMap(true);
   const q=(document.getElementById('driverSearchBox')?.value||'').trim();
   if(!q){
     document.getElementById('driverSummary').innerHTML=`<div style="text-align:center;padding:24px;color:var(--muted);font-size:13px;">운행자별 전체 현황은 엑셀 내보내기에서 확인 가능.</div>`;
@@ -4933,7 +5024,7 @@ function personalUseTrips(){
   const list=[];
   Object.keys(data.vehicles).forEach(p=>{
     (data.vehicles[p].trips||[]).forEach(t=>{
-      if(t.isPersonal) list.push({plate:p, branch:t.branchAtTime||data.vehicles[p].branch||'미배정', ...t});
+      if(t.isPersonal) list.push({plate:p, branch:branchOnDate(data.vehicles[p], t.isoDate, t.branchAtTime), ...t});
     });
   });
   list.sort((a,b)=>tripChronoCompare(b,a));
@@ -5256,7 +5347,7 @@ function commuteUseTrips(){
   const list=[];
   Object.keys(data.vehicles).forEach(p=>{
     (data.vehicles[p].trips||[]).forEach(t=>{
-      if(t.isCommute) list.push({plate:p, branch:t.branchAtTime||data.vehicles[p].branch||'미배정', ...t});
+      if(t.isCommute) list.push({plate:p, branch:branchOnDate(data.vehicles[p], t.isoDate, t.branchAtTime), ...t});
     });
   });
   list.sort((a,b)=>tripChronoCompare(b,a));
@@ -5298,12 +5389,12 @@ function daeChaUsagePeriods(){
     sorted.forEach(t=>{
       if(t.isDaeChaPickup){
         if(cur) close(null,'반납기록 없음'); // 반납 없이 다시 인수된 경우 이전 기간은 별도 표시
-        cur={origPlate:plate, branch:v.branch||'', model:t.daeChaModel||'', pickupTrip:t, returnTrip:null, trips:[], rentalPlates:new Set(t.daeChaPate?[t.daeChaPate]:[]), status:''};
+        cur={origPlate:plate, branch:branchOnDate(v, t.isoDate, t.branchAtTime), model:t.daeChaModel||'', pickupTrip:t, returnTrip:null, trips:[], rentalPlates:new Set(t.daeChaPate?[t.daeChaPate]:[]), status:''};
       }
       if(cur) cur.trips.push(t);
       if(t.isDaeChaReturn){
         if(!cur){
-          cur={origPlate:plate, branch:v.branch||'', model:t.daeChaModel||'', pickupTrip:null, returnTrip:null, trips:[t], rentalPlates:new Set(t.daeChaPate?[t.daeChaPate]:[]), status:''};
+          cur={origPlate:plate, branch:branchOnDate(v, t.isoDate, t.branchAtTime), model:t.daeChaModel||'', pickupTrip:null, returnTrip:null, trips:[t], rentalPlates:new Set(t.daeChaPate?[t.daeChaPate]:[]), status:''};
           close(t,'인수기록 없음');
         } else close(t,'반납완료');
       }
@@ -5657,14 +5748,25 @@ function periodMonths(type, idx){
 function periodLabel(year, type, idx){
   return `${year}년 ` + (type==='month'?`${idx}월`:type==='quarter'?`${idx}분기`:type==='half'?(idx===1?'상반기':'하반기'):'연간');
 }
-// 그 날짜의 소속 사업장: 재배치 이력(branchHistory) 기준. 이력이 없으면 기록에 저장된 당시 소속(fallback) → 현재 소속.
+// 그 날짜의 소속 사업장(그 날짜에 쓰던 이름): 재배치 이력(branchHistory) 기준. 이력이 없으면 기록에 저장된 당시 소속(fallback) → 현재 소속.
 function branchOnDate(v, dateIso, fallback){
-  const hist = (Array.isArray(v.branchHistory)?v.branchHistory:[]).filter(h=>h && h.date && h.branch).slice().sort((a,b)=>a.date.localeCompare(b.date));
-  if(!hist.length) return fallback || v.branch || '미배정';
-  let k = -1;
-  hist.forEach((h,i)=>{ if(h.date<=dateIso) k = i; });
-  if(k<0) return hist[0].from || v.originalBranch || v.branch || '미배정';
-  return (k===hist.length-1 ? v.branch : hist[k].branch) || '미배정';
+  const date = dateIso || todayLocalISO();
+  const all = (Array.isArray(v.branchHistory)?v.branchHistory:[]).filter(h=>h && h.date && h.branch).slice().sort((a,b)=>a.date.localeCompare(b.date));
+  const hist = all.filter(h=>!h.scheduled);
+  let b;
+  if(!hist.length) b = fallback || v.branch;
+  else {
+    let k = -1;
+    hist.forEach((h,i)=>{ if(h.date<=date) k = i; });
+    b = k<0 ? (hist[0].from || v.originalBranch || v.branch) : (k===hist.length-1 ? v.branch : hist[k].branch);
+  }
+  all.forEach(h=>{ if(h.scheduled && h.date<=date) b = h.branch; }); // 아직 시행 전인 재배치 예정
+  return orgNameOn(b || '미배정', date);
+}
+// 연도별 화면의 소속: 지난 연도는 그해 말, 올해는 오늘 기준
+function branchForYear(v, year){
+  const end = `${year}-12-31`, today = todayLocalISO();
+  return branchOnDate(v, end<today ? end : today);
 }
 // 운용중지(반납) 차량의 마지막 운용일 추정(반납일은 따로 저장하지 않음): 교체 차량 개시 전날과 마지막 기록일 중 늦은 날.
 // 운용 중이면 null(제한 없음), 판단할 기록이 없으면 ''
@@ -5686,6 +5788,25 @@ function retiredLastDate(v){
   }
   return last;
 }
+// 운용중지(반납) 차량의 운용 시작일: 차량개시일 → 계약시작일 → 첫 기록(운행·수기) 순
+function retiredFirstDate(v){
+  if(v.serviceStartDate || v.contractStartDate) return v.serviceStartDate || v.contractStartDate;
+  const ds = (v.trips||[]).map(t=>t && t.isoDate).filter(Boolean);
+  Object.keys(v.manualMonthly||{}).forEach(y=>Object.keys(v.manualMonthly[y]||{}).forEach(m=>{
+    if(v.manualMonthly[y][m]) ds.push(monthRangeIso(Number(y), Number(m)).startIso);
+  }));
+  return ds.sort()[0] || '';
+}
+// 그 달의 월 대여료: 계약 갱신 이력(contractHistory)을 최근 것부터 거슬러, 적용 시작일 전에 끝난 달은 갱신 전 금액.
+// 적용 시작일 = 갱신 때 계약시작일이 바뀌었으면 새 계약시작일, 금액만 바뀌었으면 반영일
+function feeForMonth(v, monthEndIso){
+  let fee = Number(v.fee)||0;
+  (Array.isArray(v.contractHistory)?v.contractHistory:[]).filter(Boolean)
+    .map((h,i)=>({h, i, from:(h.newContractStartDate && h.newContractStartDate!==h.prevContractStartDate) ? h.newContractStartDate : (h.date||'')}))
+    .sort((a,b)=>b.from.localeCompare(a.from) || b.i-a.i)
+    .forEach(({h,from})=>{ if(from && monthEndIso<from && h.prevFee!=null) fee = Number(h.prevFee)||0; });
+  return fee;
+}
 function buildPeriodReport(year, type, idx){
   const months = periodMonths(type, idx);
   const start = `${year}-${String(months[0]).padStart(2,'0')}-01`;
@@ -5701,7 +5822,8 @@ function buildPeriodReport(year, type, idx){
     const trips = (v.trips||[]).filter(t=>t && (t.isoDate||'')>=start && (t.isoDate||'')<=end);
     const hasManual = mu.some(m=>m.manual);
     const lastDate = retiredLastDate(v);
-    if(lastDate!==null && lastDate<start && !trips.length && !hasManual) return; // 기간 전에 반납한 차량 제외
+    const firstDate = lastDate===null ? '' : retiredFirstDate(v);
+    if(lastDate!==null && (lastDate<start || firstDate>end) && !trips.length && !hasManual) return; // 기간 전에 반납했거나 기간 뒤에 운용을 시작한 반납 차량 제외
     vehicleCount++;
     const seen = new Set(), rates = {}, allRates = [], manualMonths = new Set();
     const at = b=>{ if(!seen.has(b)){ seen.add(b); rowOf(b).vehicles++; } return rowOf(b); };
@@ -5709,13 +5831,13 @@ function buildPeriodReport(year, type, idx){
       const {startIso, endIso} = monthRangeIso(year, m.month);
       if(m.manual) manualMonths.add(m.month);
       if(m.beforeService || m.futureMonth) return;
-      if(lastDate!==null && lastDate<startIso && !m.manual) return; // 반납 뒤 달은 대여료·가동율에서 제외
+      if(lastDate!==null && (lastDate<startIso || firstDate>endIso) && !m.manual) return; // 반납 차량은 운용 기간 밖의 달을 대여료·가동율에서 제외
       // 가동율·대여료는 그 달 말(진행 중인 달은 오늘, 반납한 달은 마지막 운용일) 소속에 한 번만 반영
       let ref = endIso>today ? today : endIso;
       if(lastDate && lastDate>=startIso && lastDate<ref) ref = lastDate;
       const b = (m.manual && m.branch) || branchOnDate(v, ref);
       const r = at(b);
-      r.fee += Number(v.fee)||0;
+      r.fee += feeForMonth(v, endIso);
       if(m.manual) r.distance += Number(m.distance)||0;
       if(!m.noData){ (rates[b] = rates[b] || []).push(m.rate); allRates.push(m.rate); }
     });
@@ -5796,7 +5918,7 @@ async function renderPeriodReport(){
     <div style="font-weight:700;color:var(--navy);margin-bottom:6px;">${escapeHtml(r.label)} <span class="muted" style="font-weight:400;font-size:12px;">(${r.start} ~ ${r.end})</span></div>
     <div class="table-scroll"><table class="data-table pr-table" style="width:100%;font-size:12px;"><thead><tr>${head}</tr></thead>
       <tbody>${r.rows.map(x=>tr(x,false)).join('')}${tr(r.total,true)}</tbody></table></div>
-    <div class="muted" style="font-size:11.5px;line-height:1.6;margin-top:8px;word-break:keep-all;overflow-wrap:break-word;">· 평균 가동율: 업무일 기준 월 가동율의 차량별 평균(개인·출퇴근·대차인수/반납 제외, 개시 전·미입력 달 제외) · 업무 주행: 월별 집계(수기기록 포함) · 건수·주유비: 운행 시작일 기준 · 대여료: 월 대여료 × 운용 개월(반납 차량은 교체 차량 개시 전 또는 마지막 기록 달까지) · 사업장: 운행 당시 소속 기준(가동율·대여료는 월말 소속), 재배치 차량은 양쪽 대수에 포함되고 합계는 1대</div>
+    <div class="muted" style="font-size:11.5px;line-height:1.6;margin-top:8px;word-break:keep-all;overflow-wrap:break-word;">· 평균 가동율: 업무일 기준 월 가동율의 차량별 평균(개인·출퇴근·대차인수/반납 제외, 개시 전·미입력 달 제외) · 업무 주행: 월별 집계(수기기록 포함) · 건수·주유비: 운행 시작일 기준 · 대여료: 그 달의 월 대여료 × 운용 개월(반납 차량은 교체 차량 개시 전 또는 마지막 기록 달까지) · 사업장: 운행 당시 소속 기준(가동율·대여료는 월말 소속), 재배치 차량은 양쪽 대수에 포함되고 합계는 1대</div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
       <button type="button" class="btn btn-ghost" style="font-size:13px;padding:7px 14px;" onclick="exportPeriodReportExcel()">엑셀 저장</button>
       <button type="button" class="btn btn-primary" style="font-size:13px;padding:7px 14px;" onclick="printPeriodReport()">인쇄 / PDF 저장</button>
@@ -5835,7 +5957,7 @@ function printPeriodReport(){
     <h1>업무용 차량 운행 현황 보고 — ${escapeHtml(r.label)}</h1>
     <div class="sub">기간 ${r.start} ~ ${r.end} · 작성일 ${todayLocalISO()} · 회원홍보자산실</div>
     <table><thead><tr>${head}</tr></thead><tbody>${r.rows.map(x=>tr(x)).join('')}${tr(r.total,'total')}</tbody></table>
-    <div class="note">· 평균 가동율: 업무일 기준 월 가동율의 차량별 평균(개인사용·출퇴근·대차인수/반납 제외, 개시 전·미입력 달 제외)<br>· 업무 주행: 월별 집계(수기기록 포함, 개인·출퇴근 제외) · 건수·주유비: 운행 시작일 기준 · 대여료: 월 대여료 × 운용 개월(반납 차량은 교체 차량 개시 전 또는 마지막 기록 달까지) · 사업장: 운행 당시 소속 기준(가동율·대여료는 월말 소속), 재배치 차량은 양쪽 대수에 포함되고 합계는 1대</div>
+    <div class="note">· 평균 가동율: 업무일 기준 월 가동율의 차량별 평균(개인사용·출퇴근·대차인수/반납 제외, 개시 전·미입력 달 제외)<br>· 업무 주행: 월별 집계(수기기록 포함, 개인·출퇴근 제외) · 건수·주유비: 운행 시작일 기준 · 대여료: 그 달의 월 대여료 × 운용 개월(반납 차량은 교체 차량 개시 전 또는 마지막 기록 달까지) · 사업장: 운행 당시 소속 기준(가동율·대여료는 월말 소속), 재배치 차량은 양쪽 대수에 포함되고 합계는 1대</div>
     <script>document.fonts.ready.then(()=>setTimeout(()=>window.print(),200));<\/script>
     </body></html>`);
   w.document.close();
@@ -6214,7 +6336,7 @@ function renderVehicles(){
   renderCommuteUseList();
   renderDaeChaHistory();
   const q=(document.getElementById('searchBox').value||'').trim();
-  let plates=Object.keys(data.vehicles).filter(p=>p.includes(q)||(data.vehicles[p].branch||'').includes(q));
+  let plates=Object.keys(data.vehicles).filter(p=>p.includes(q)||orgMatches(data.vehicles[p].branch,q));
   if(!showInactive) plates=plates.filter(p=>data.vehicles[p].active!==false);
   const area=document.getElementById('vehicleArea');
   const activeCount=Object.values(data.vehicles).filter(v=>v.active!==false).length;
@@ -6332,9 +6454,9 @@ function openVehicle(plate){
     <div class="branch-edit">
       <label class="muted" style="font-size:12px;">지역구분</label>
       <span style="font-size:13px;font-weight:600;color:var(--navy);">${escapeHtml(v.branch||'미배정')}</span>
-      ${v.originalBranch&&v.originalBranch!==v.branch?`<span class="orig">최초 배정: ${escapeHtml(v.originalBranch)}</span>`:''}
+      ${v.originalBranch&&!sameOrg(v.originalBranch,v.branch)?`<span class="orig">최초 배정: ${escapeHtml(v.originalBranch)}</span>`:''}
       ${v.serviceStartDate?`<span class="orig">차량개시일: ${v.serviceStartDate}</span>`:''}
-      ${(v.branchHistory&&v.branchHistory.length)?`<span class="orig">재배치 이력: ${v.branchHistory.map(h=>`${escapeHtml(h.date)} ${escapeHtml(h.from||'')}→${escapeHtml(h.branch)}${h.reason?`(${escapeHtml(h.reason)})`:''}`).join(', ')}</span>`:''}
+      ${(v.branchHistory&&v.branchHistory.length)?`<span class="orig">재배치 이력: ${v.branchHistory.map(h=>`${escapeHtml(h.date)}${h.scheduled?' 예정':''} ${escapeHtml(orgNameOn(h.from||'',h.date))}→${escapeHtml(orgNameOn(h.branch,h.date))}${h.reason?`(${escapeHtml(h.reason)})`:''}`).join(', ')}</span>`:''}
       ${v.active===false?`<span class="badge" style="background:#E5E7EB;color:#9CA3AF;margin-left:auto;">운용중지</span>`:''}
     </div>` : `
     <details class="veh-admin-panel" ${vehAdminPanelOpen?'open':''} ontoggle="vehAdminPanelOpen=this.open">
@@ -6342,14 +6464,14 @@ function openVehicle(plate){
     <div class="branch-edit">
       <label class="muted" style="font-size:12px;">지역구분</label>
       <select id="branchSelect-${plate}">
-        ${allBranches.map(b=>`<option value="${b}" ${b===v.branch?'selected':''}>${b}</option>`).join('')}
+        ${allBranches.map(b=>`<option value="${b}" ${b===v.branch?'selected':''}>${orgOptionLabel(b)}</option>`).join('')}
         <option value="__custom__">직접 입력…</option>
       </select>
       <input id="branchCustom-${plate}" placeholder="새 지역구분 입력" style="display:none;width:160px;">
       <input type="date" id="branchDate-${plate}" value="${todayLocalISO()}" title="재배치 일자" style="width:140px;">
       <input id="branchReason-${plate}" placeholder="재배치 사유 (필수)" title="재배치 사유 (필수)" style="width:160px;">
       <button class="btn btn-primary" style="padding:6px 12px;font-size:12px;" onclick="changeBranch('${plate}')">재배치 반영</button>
-      ${v.originalBranch&&v.originalBranch!==v.branch?`<span class="orig">최초 배정: ${v.originalBranch}</span>`:''}
+      ${v.originalBranch&&!sameOrg(v.originalBranch,v.branch)?`<span class="orig">최초 배정: ${v.originalBranch}</span>`:''}
       <button class="btn" style="padding:6px 12px;font-size:12px;${v.addedManually?'':'margin-left:auto;'}${v.active===false?'background:var(--good);color:#fff;':'background:none;border:1px solid var(--bad);color:var(--bad);'}" onclick="toggleVehicleActive('${plate}')">${v.active===false?'운용 재개':'운용 중지'}</button>
       ${v.addedManually?`<button class="btn" style="padding:6px 12px;font-size:12px;margin-left:auto;background:var(--bad);color:#fff;border:none;" onclick="deleteVehicleForever('${plate}')" title="수동으로 추가한 테스트 차량을 명단에서 완전히 삭제합니다">🗑 완전 삭제</button>`:''}
     </div>
@@ -6357,7 +6479,7 @@ function openVehicle(plate){
       <label class="muted" style="font-size:12px;">재배치 이력</label>
       ${v.branchHistory.map((h,idx)=>`
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <span class="orig" style="word-break:keep-all;">${escapeHtml(h.from||'')} → ${escapeHtml(h.branch)}${h.reason?` · 사유: ${escapeHtml(h.reason)}`:' · 사유 미기재'}</span>
+          <span class="orig" style="word-break:keep-all;">${h.scheduled?'<b style="color:var(--accent);">예정</b> ':''}${escapeHtml(orgNameOn(h.from||'',h.date))} → ${escapeHtml(orgNameOn(h.branch,h.date))}${h.reason?` · 사유: ${escapeHtml(h.reason)}`:' · 사유 미기재'}</span>
           <input type="date" id="branchHistDate-${plate}-${idx}" value="${h.date||''}" style="width:140px;">
           <button class="btn btn-primary" style="padding:4px 10px;font-size:11px;" onclick="saveBranchHistoryDate('${plate}',${idx})">날짜 저장</button>
           <button class="btn" style="padding:4px 10px;font-size:11px;background:none;border:1px solid var(--bad);color:var(--bad);" onclick="deleteBranchHistoryEntry('${plate}',${idx})">이력 삭제</button>
@@ -6393,7 +6515,7 @@ function openVehicle(plate){
           const noData=trips.length===0||m.beforeService||m.futureMonth||m.noData;
           const cls=noData?'m-none':(m.rate>=60?'m-good':m.rate>=30?'m-mid':'m-bad');
           const manualCls=m.manual?' m-manual':'';
-          const branchMismatch=m.manual&&m.branch&&m.branch!==v.branch;
+          const branchMismatch=m.manual&&m.branch&&!sameOrg(m.branch,v.branch);
           const titleParts=[];
           if(m.manual) titleParts.push('수기 운행일지 기록: 운행거리·가동율만 확인 가능(세부 운행기록 없음)');
           if(branchMismatch) titleParts.push(`당시 소속: ${m.branch}`);
@@ -6497,7 +6619,7 @@ function openVehicle(plate){
     <table id="tripTable-${plate}" class="trip-table">
       <thead><tr><th>운행기간</th><th>시작거리</th><th>종료거리</th><th>거리(누계)</th><th>제출자</th><th>운행자</th><th>행선지</th><th>주유비</th><th>상태</th><th>구분</th><th>대차번호</th><th>비고</th><th></th></tr></thead>
       <tbody>
-        ${visible.map(({t,i})=>`<tr data-trip-idx="${i}">
+        ${visible.map(({t,i})=>`<tr data-trip-idx="${i}" data-key="${escapeHtml(tripKeyOf(t))}" data-dir="${escapeHtml(t.commuteDir||'')}">
           <td class="trip-period" data-label="운행기간">
             <span class="trip-date-wrap">
               <span class="view-val">${t.isoDate?formatTripDateDisplay(t.isoDate,t.dateTo):(t.date||'')}</span>
@@ -6638,7 +6760,7 @@ let _paperlogyFontCache = null; // { regular: base64, bold: base64 } 캐시
 function printAllQrCodes(){
   try{
     const q = (document.getElementById('searchBox')?.value || '').trim();
-    let plates = Object.keys(data.vehicles).filter(p => p.includes(q) || (data.vehicles[p].branch||'').includes(q));
+    let plates = Object.keys(data.vehicles).filter(p => p.includes(q) || orgMatches(data.vehicles[p].branch,q));
     if(!showInactive) plates = plates.filter(p => data.vehicles[p].active !== false);
     plates = plates.sort((a,b) => {
       const ba = data.vehicles[a].branch || '', bb = data.vehicles[b].branch || '';
@@ -6989,12 +7111,26 @@ function toggleEditMode(plate){
   }
 }
 
+// 관리자 수정모드에서 이 행에 실제로 바뀐 칸. 화면을 그릴 때의 값(defaultValue·defaultChecked·출퇴근 구분)과 비교한다.
+// 바뀐 칸만 저장해, 화면을 열어 둔 사이 운행자가 고친 다른 칸·다른 행이 옛값으로 돌아가지 않게 한다
+function adminRowEdits(tr){
+  const changed = inp=>!!inp && inp.value!==inp.defaultValue;
+  const personalChk = tr.querySelector('.adm-personal-chk'), daechaChk = tr.querySelector('.adm-daecha-chk');
+  const dir = tr.querySelector('.adm-commute-btn.active-commute')?.dataset.dir || '';
+  const origDir = ['출근','퇴근'].includes(tr.dataset.dir) ? tr.dataset.dir : '';
+  const ed = {
+    inputs: Array.from(tr.querySelectorAll('.edit-inp[data-f]')).filter(changed),
+    dates: changed(tr.querySelector('.adm-date-from')) || changed(tr.querySelector('.adm-date-to')),
+    personal: !!personalChk && personalChk.checked!==personalChk.defaultChecked,
+    daecha: !!daechaChk && daechaChk.checked!==daechaChk.defaultChecked,
+    commute: dir!==origDir, dir
+  };
+  ed.any = ed.inputs.length>0 || ed.dates || ed.personal || ed.daecha || ed.commute;
+  return ed;
+}
 async function saveTripEdits(plate){
   const table=document.getElementById('tripTable-'+plate);
   if(!table||!data.vehicles[plate]) return;
-
-  // 편집 전 시점의 정렬본 (검증 단계에서 대차인수만 0km 예외 판정에 사용 — 저장 반영 단계에서도 재사용)
-  const oldTrips=data.vehicles[plate].trips.slice().sort(tripChronoCompare);
 
   // 저장 전 입력값 검증 (분명한 오류는 차단, 큰 주행거리·주유비는 아래에서 확인 창)
   const largeRows = [];
@@ -7020,7 +7156,8 @@ async function saveTripEdits(plate){
     // 사용자 제출 단계(submitDirectInput, line ~8036)에서도 허용되는 정상 케이스이므로,
     // 관리자 수정 화면에서 다른 행을 편집할 때 이 행이 그대로 있다는 이유만으로 저장 전체가
     // 막히지 않도록 동일한 예외를 적용한다.
-    const origTrip=oldTrips[Number(tr.dataset.tripIdx)];
+    // 행은 화면을 그릴 때의 기록 키(data-key)로 찾는다(저장 실패 뒤 최신 기록이 섞여 순서가 바뀌어도 다른 기록을 고치지 않게)
+    const origTrip=data.vehicles[plate].trips.find(x=>x && tripKeyOf(x)===tr.dataset.key);
     const isDaeChaPickupOnly=!!(origTrip && origTrip.isDaeChaPickup && !origTrip.isDaeChaReturn && daechaChk?.checked);
     if(e<=s && !(isDaeChaPickupOnly && e===s)){
       showAdminToast(`저장 실패: 종료거리(${e.toLocaleString()})가 시작거리(${s.toLocaleString()})보다 작거나 같습니다. 값을 확인해 주세요.`,'bad');
@@ -7042,37 +7179,38 @@ async function saveTripEdits(plate){
   }
   if(!await confirmLargeTripValues(largeTripConfirmItems(largeRows))) return;
 
-  // 편집 전 시점의 정렬본 키 목록 수집 (oldTrips는 함수 상단 검증 단계에서 이미 계산됨)
-  const rowKeys=[];
+  // 바뀐 행만 저장 대상으로 모은다
+  const edits=[];
   table.querySelectorAll('tbody tr').forEach(tr=>{
-    const idx=Number(tr.dataset.tripIdx);
-    const t=oldTrips[idx];
-    rowKeys.push(t?`${t.isoDate}|${t.startOdo}|${t.endOdo}|${t.submitter||''}`:null);
+    const ed=adminRowEdits(tr);
+    if(ed.any) edits.push({tr, ed, key:tr.dataset.key});
   });
+  if(!edits.length){ showAdminToast('바뀐 내용이 없습니다.','good'); toggleEditMode(plate); return; }
   // 저장 직전 해당 차량만 최신 재조회 (다른 사용자 제출 유실 방지). 2027년 이후로 바꾼 일자가 있으면 해당 연도도 미리 로드
   await ensureYearsLoadedFor(Array.from(table.querySelectorAll('.adm-date-from, .adm-date-to')).map(i=>i.value));
   const vr = await refreshVehicleOrWarn(plate);
   if(!vr) return;
   const v=data.vehicles[plate];
   if(!v) return;
-  table.querySelectorAll('tbody tr').forEach((tr,rowIdx)=>{
-    const key=rowKeys[rowIdx];
-    if(!key) return;
-    const target=(v.trips||[]).find(x=>`${x.isoDate}|${x.startOdo}|${x.endOdo}|${x.submitter||''}`===key);
-    if(!target) return;
+  edits.forEach(x=>{ x.target=(v.trips||[]).find(t=>t && tripKeyOf(t)===x.key); });
+  if(edits.some(x=>!x.target)){
+    showAdminToast('⚠ 고친 기록 중 그 사이 다른 사용자가 수정하거나 삭제한 것이 있어 저장하지 않았습니다. 창을 닫고 다시 열어 확인해 주세요.','bad');
+    return;
+  }
+  const beforeTrips=JSON.parse(JSON.stringify(v.trips||[])); // 저장 실패 시 메모리를 되돌릴 사본
+  edits.forEach(({tr, ed, target})=>{
     const beforeSnap = snapshotTrip(target);
-    tr.querySelectorAll('.edit-inp').forEach(inp=>{
+    ed.inputs.forEach(inp=>{
       const f=inp.dataset.f;
-      if(!f) return;
       if(f==='startOdo'||f==='endOdo'||f==='distance') target[f]=Number((inp.value||'').replace(/,/g,''))||0;
       else if(f==='fuel') target[f]=parseFuelAmount(inp.value);
       else target[f]=inp.value;
     });
     // 개인사용(주말·공휴일) / 대차운행 체크박스 반영
     const personalChk=tr.querySelector('.adm-personal-chk');
-    if(personalChk) target.isPersonal = personalChk.checked;
+    if(ed.personal) target.isPersonal = personalChk.checked;
     const daechaChk=tr.querySelector('.adm-daecha-chk');
-    if(daechaChk){
+    if(ed.daecha){
       const wasDaeCha = target.isDaeCha;
       target.isDaeCha = daechaChk.checked;
       // 관리자가 새로 켠 경우 세부 유형이 없으므로 기본값은 대차인수로 설정(필요 시 실제 제출 기록에서 인수/반납 여부를 직접 확인)
@@ -7080,17 +7218,18 @@ async function saveTripEdits(plate){
     }
     if(!target.isDaeCha){ target.daeChaPate=''; target.isDaeChaPickup=false; target.isDaeChaReturn=false; }
     // 출퇴근 출근/퇴근 구분 반영 (가동율 미반영 대상)
-    const activeCommuteBtn=tr.querySelector('.adm-commute-btn.active-commute');
-    target.commuteDir = activeCommuteBtn ? activeCommuteBtn.dataset.dir : '';
-    target.isCommute = !!target.commuteDir;
+    if(ed.commute){ target.commuteDir = ed.dir; target.isCommute = !!ed.dir; }
     // 개인사용/출퇴근사용은 동시 선택 불가 (안전망)
-    if(target.isPersonal && target.isCommute){ target.isCommute=false; target.commuteDir=''; }
+    if(target.isPersonal && target.isCommute){
+      if(ed.commute && ed.dir) target.isPersonal=false; // 이번에 고른 쪽을 따른다
+      else { target.isCommute=false; target.commuteDir=''; }
+    }
     // 시작일자·종료일자 입력값으로 date/isoDate/dateTo/usageDates 재구성
     const fromInp=tr.querySelector('.adm-date-from');
     const toInp=tr.querySelector('.adm-date-to');
     const fromVal=fromInp?.value||target.isoDate||'';
     const toVal=(toInp?.value||fromVal)||fromVal;
-    if(fromVal.length===10){
+    if(ed.dates && fromVal.length===10){
       const dateTo = toVal.length===10 ? toVal : fromVal;
       const allDates=[];
       let d=new Date(fromVal+'T00:00:00');
@@ -7110,6 +7249,7 @@ async function saveTripEdits(plate){
   });
   const saved = await saveVehicleToStorage(plate, !vr.exists, true);
   if(!saved){
+    v.trips=beforeTrips;
     showAdminToast(_lastSaveConflict ? '⚠ 그 사이 다른 사용자가 이 차량 기록을 저장해 반영하지 않았습니다. 다시 "저장"을 누르면 최신 기록에 합쳐 저장됩니다.' : '⚠ 저장 실패: 서버에 반영되지 않았습니다. 인터넷 연결을 확인한 후 다시 "저장"을 눌러주세요.','bad');
     return; // 수정모드 유지 → 입력값 보존, 재시도 가능
   }
@@ -7211,18 +7351,23 @@ function appendEditLog(t, before, by){
   t.editLog = log;
   return true;
 }
-// 삭제된 운행기록 보관 — 하위 키 단위 PATCH라 다른 보관 건을 덮어쓰지 않는다
+// 삭제된 운행기록 보관 — 하위 키 단위 PATCH라 다른 보관 건을 덮어쓰지 않는다. 실패하면 2회 더 시도. 반환: 보관 성공 여부
 async function archiveDeletedTrip(plate, trip){
-  if(!trip) return;
+  if(!trip) return true;
   const key = `${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
   const rec = {...trip, deletedAt: new Date().toISOString(), deletedBy: currentRole==='admin' ? '관리자' : '사용자'};
-  try{
-    await fbPatch(`${vehicleNodePath(plate)}/deletedTrips`, {[key]: rec});
-    const v = data.vehicles[plate];
-    if(v){ v.deletedTrips = {...(v.deletedTrips||{}), [key]: rec}; }
-  }catch(e){
-    console.error('[KSA 차량관리] 삭제 기록 보관 실패:', e.message);
+  for(let attempt=0; attempt<3; attempt++){
+    try{
+      if(attempt) await new Promise(res=>setTimeout(res, 800*attempt));
+      await fbPatch(`${vehicleNodePath(plate)}/deletedTrips`, {[key]: rec}); // 같은 키라 다시 보내도 중복되지 않음
+      const v = data.vehicles[plate];
+      if(v){ v.deletedTrips = {...(v.deletedTrips||{}), [key]: rec}; }
+      return true;
+    }catch(e){
+      console.error('[KSA 차량관리] 삭제 기록 보관 실패:', e.message);
+    }
   }
+  return false;
 }
 function changeHistoryHtml(plate){
   const v = data.vehicles[plate];
@@ -7271,8 +7416,9 @@ async function deleteTrip(plate,idx){
   });
   const saved = await saveVehicleToStorage(plate, !vr.exists, true);
   if(!saved) showAdminToast(_lastSaveConflict ? '⚠ 그 사이 다른 사용자가 이 차량 기록을 저장해 삭제를 반영하지 않았습니다. 다시 삭제해 주세요.' : '⚠ 저장 실패: 삭제가 서버에 반영되지 않았습니다.','bad');
-  else if(removedTrip) await archiveDeletedTrip(plate, removedTrip);
+  const archived = (saved && removedTrip) ? await archiveDeletedTrip(plate, removedTrip) : true;
   renderAll();openVehicle(plate);
+  if(!archived) appAlert(`기록은 삭제되었지만 변경 이력에 삭제 내역을 남기지 못했습니다.\n아래 내용을 따로 적어 두세요.\n\n${plate} · ${dateLabel} · ${removedTrip.user||''}\n${removedTrip.startOdo??''}→${removedTrip.endOdo??''}km${removedTrip.dest?' · '+removedTrip.dest:''}${removedTrip.fuel?' · 주유 '+Number(removedTrip.fuel).toLocaleString()+'원':''}`, {title:'삭제 내역 보관 실패', danger:true});
 }
 
 // 점검요청(⚠ 점검요망) 건을 "점검완료"로 표시 — 원본 status는 이력 보존을 위해 그대로 두고
@@ -7376,19 +7522,41 @@ document.addEventListener('change',e=>{
 // 재배치 이력 1건을 v(차량 객체)에 적용(메모리 상 변경만 수행, 저장은 호출부 책임).
 // 반환값: 실제로 이력이 추가되었으면 true, 변경사항이 없어(no-op) 건너뛰었으면 false.
 // changeBranch()(관리자 화면 단건 입력)와 handleManualMonthlyUpload()(엑셀 일괄 업로드) 양쪽에서 공유.
+// 시행일이 미래면 현재 소속은 그대로 두고 이력에 예정(scheduled)으로만 남긴다 → 시행일부터 applyScheduledMoves()가 반영.
 function pushBranchReassignment(v,newBranch,date,reason){
+  newBranch=orgNameNow(newBranch);
   const prevBranch=v.branch;
+  if(date>todayLocalISO()){
+    const from=branchOnDate(v,date);
+    if(sameOrg(from,newBranch)) return false;
+    if(!Array.isArray(v.branchHistory)) v.branchHistory=[];
+    v.branchHistory.push({date,from,branch:newBranch,reason:reason||'',scheduled:true});
+    return true;
+  }
   // 선택한 지역구분이 현재 소속과 동일한 경우: 이미 반영은 되어 있지만 날짜가 기록되지 않은
   // 과거 재배치(예: 최초배정 이후 소급 기록)를 뒤늦게 기록하는 용도로 처리 → 최초배정을 출발점으로 기록
   const fromBranch = (newBranch===prevBranch) ? (v.originalBranch||prevBranch) : prevBranch;
-  if(fromBranch===newBranch) return false;
+  if(sameOrg(fromBranch,newBranch)) return false;
   if(!Array.isArray(v.branchHistory)) v.branchHistory=[];
   // 동일 일자+동일 신규소속 이력이 이미 있으면 중복 기록하지 않음(엑셀 재업로드 시 중복 방지)
-  const dup=v.branchHistory.some(h=>h.date===date && h.branch===newBranch && (h.from||'')===fromBranch);
+  const dup=v.branchHistory.some(h=>h.date===date && sameOrg(h.branch,newBranch) && sameOrg(h.from,fromBranch));
   if(dup) return false;
   v.branch=newBranch;
   v.branchHistory.push({date,from:fromBranch,branch:newBranch,reason:reason||''});
   return true;
+}
+
+// 재배치 1건 저장. 저장에 실패하면 소속과 이력을 모두 되돌려 같은 내용으로 다시 시도할 수 있게 한다.
+// 반환: 'ok' | 'same'(바뀐 내용 없음) | 'fail'
+async function saveBranchReassignment(plate,newBranch,date,reason){
+  const v=data.vehicles[plate];
+  const prevBranch=v.branch;
+  const prevHistory=Array.isArray(v.branchHistory)?v.branchHistory.slice():undefined;
+  if(!pushBranchReassignment(v,newBranch,date,reason)) return 'same';
+  if(await saveVehicleMeta(plate)) return 'ok';
+  v.branch=prevBranch;
+  if(prevHistory) v.branchHistory=prevHistory; else delete v.branchHistory;
+  return 'fail';
 }
 
 async function changeBranch(plate){
@@ -7399,19 +7567,101 @@ async function changeBranch(plate){
   let newBranch=sel.value;
   if(newBranch==='__custom__'){newBranch=custom.value.trim();if(!newBranch){custom.style.borderColor='var(--bad)';custom.focus();return;}}
   const v=data.vehicles[plate];
-  const prevBranch=v.branch;
   const reassignDate=dateInput?dateInput.value:'';
   if(!reassignDate){ showAdminToast('⚠ 재배치 일자를 선택해주세요.','bad'); if(dateInput) dateInput.focus(); return; }
   const reason=reasonInput?reasonInput.value.trim():'';
   if(!reason){ showAdminToast('⚠ 재배치 사유를 입력해주세요.','bad'); if(reasonInput){reasonInput.style.borderColor='var(--bad)';reasonInput.focus();} return; }
-  const prevHistory=v.branchHistory;
-  const changed=pushBranchReassignment(v,newBranch,reassignDate,reason);
-  if(!changed){ showAdminToast('⚠ 기존 지역구분과 동일하며, 기록할 이전 소속 정보가 없습니다.','bad'); return; }
-  const fromBranch=v.branchHistory[v.branchHistory.length-1].from;
-  const saved = await saveVehicleMeta(plate);
-  if(!saved){ v.branch=prevBranch; v.branchHistory=prevHistory; showAdminToast('⚠ 저장 실패: 지역구분 변경이 서버에 반영되지 않았습니다.','bad'); return; }
-  showAdminToast(`'${plate}' 재배치가 기록되었습니다. (${fromBranch} → ${newBranch}, ${reassignDate}, 사유: ${reason})`,'good');
+  const result=await saveBranchReassignment(plate,newBranch,reassignDate,reason);
+  if(result==='same'){ showAdminToast('⚠ 기존 지역구분과 동일하며, 기록할 이전 소속 정보가 없습니다.','bad'); return; }
+  if(result==='fail'){ showAdminToast('⚠ 저장 실패: 지역구분 변경이 서버에 반영되지 않았습니다. 다시 시도해 주세요.','bad'); return; }
+  const h=v.branchHistory[v.branchHistory.length-1];
+  const move=`${orgNameOn(h.from,h.date)} → ${orgNameOn(h.branch,h.date)}`;
+  showAdminToast(h.scheduled?`'${plate}' 재배치가 예약되었습니다. ${reassignDate}부터 바뀝니다. (${move}, 사유: ${reason})`:`'${plate}' 재배치가 기록되었습니다. (${move}, ${reassignDate}, 사유: ${reason})`,'good');
   renderAll();openVehicle(plate);
+}
+
+// ── 사업장 일괄 이동: 여러 차량을 같은 사업장·시행일·사유로 한 번에 재배치 ─────────────
+function openBulkMoveModal(){
+  const plates=Object.keys(data.vehicles).filter(p=>data.vehicles[p].active!==false)
+    .sort((a,b)=>compareByOrg(data.vehicles[a].branch||'',data.vehicles[b].branch||'')||a.localeCompare(b));
+  const used=Array.from(new Set(plates.map(p=>data.vehicles[p].branch||'미배정')));
+  const targets=Array.from(new Set(FLEET_REGISTRY.map(r=>r.branch).concat(used))).filter(b=>b&&b!=='미배정').sort(compareByOrg);
+  const rows=plates.map(p=>{
+    const v=data.vehicles[p], b=v.branch||'미배정';
+    const next=(Array.isArray(v.branchHistory)?v.branchHistory:[]).filter(h=>h&&h.scheduled).sort((x,y)=>x.date.localeCompare(y.date))[0];
+    return `<label class="bulk-row" data-branch="${escapeHtml(b)}"><input type="checkbox" value="${escapeHtml(p)}">
+      <span class="bulk-main"><b class="mono">${escapeHtml(p)}</b> <span class="muted">${escapeHtml(modelShort(v.model||''))}</span></span>
+      <span class="bulk-org">${escapeHtml(b)}${next?`<small>${escapeHtml(next.date)} ${escapeHtml(orgNameOn(next.branch,next.date))} 예정</small>`:''}</span></label>`;
+  }).join('');
+  document.getElementById('modalBody').innerHTML=`
+    <div class="modal-head">
+      <div><div class="plate-big" style="font-size:18px;">사업장 일괄 이동</div><div class="muted" style="font-size:12px;word-break:keep-all;">옮길 차량을 고르고 새 사업장과 시행일을 정합니다. 시행일 전 기록은 지금 사업장에 그대로 남고, 차량에 붙은 QR은 계속 쓸 수 있습니다.</div></div>
+      <button class="close-x" onclick="closeModal()">✕</button>
+    </div>
+    <div class="bulk-bar">
+      <select id="bulkFrom" aria-label="현재 사업장으로 거르기"><option value="">전체 사업장</option>${used.map(b=>`<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('')}</select>
+      <label><input type="checkbox" id="bulkAll"> 보이는 차량 모두 선택</label>
+      <span id="bulkCount" class="muted">0대 선택</span>
+    </div>
+    <div id="bulkList" class="bulk-list">${rows}</div>
+    <div class="bulk-form">
+      <label>새 사업장<select id="bulkTo"><option value="">선택하세요</option>${targets.map(b=>`<option value="${escapeHtml(b)}">${escapeHtml(orgOptionLabel(b))}</option>`).join('')}<option value="__custom__">직접 입력…</option></select></label>
+      <label id="bulkCustomWrap" style="display:none;">새 사업장 이름<input id="bulkCustom"></label>
+      <label>시행일<input type="date" id="bulkDate" value="${todayLocalISO()}"></label>
+      <label>사유<input id="bulkReason" placeholder="예: 2027년 조직변경"></label>
+    </div>
+    <div id="bulkMsg" class="bulk-msg" role="status"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+      <button class="btn btn-ghost" onclick="closeModal()">닫기</button>
+      <button class="btn btn-primary" id="bulkSaveBtn" onclick="saveBulkMove()">이동 저장</button>
+    </div>`;
+  const list=document.getElementById('bulkList'), all=document.getElementById('bulkAll'), from=document.getElementById('bulkFrom');
+  const visible=()=>Array.from(list.querySelectorAll('.bulk-row')).filter(r=>r.style.display!=='none').map(r=>r.querySelector('input'));
+  const update=()=>{
+    document.getElementById('bulkCount').textContent=`${list.querySelectorAll('input:checked').length}대 선택`;
+    const v=visible(); all.checked=v.length>0 && v.every(x=>x.checked);
+  };
+  // 사업장을 바꿔 거르면 안 보이게 된 차량의 선택은 푼다(보이지 않는 차량이 함께 옮겨지지 않게)
+  from.addEventListener('change',()=>{
+    list.querySelectorAll('.bulk-row').forEach(r=>{ const on=!from.value||r.dataset.branch===from.value; r.style.display=on?'':'none'; if(!on) r.querySelector('input').checked=false; });
+    update();
+  });
+  all.addEventListener('change',()=>{ visible().forEach(x=>{ x.checked=all.checked; }); update(); });
+  list.addEventListener('change',update);
+  document.getElementById('bulkTo').addEventListener('change',e=>{ document.getElementById('bulkCustomWrap').style.display=e.target.value==='__custom__'?'':'none'; });
+  document.getElementById('modalOverlay').classList.add('show');
+  lockBodyScroll();
+}
+async function saveBulkMove(){
+  const msgEl=document.getElementById('bulkMsg'), btn=document.getElementById('bulkSaveBtn');
+  const msg=(t,bad)=>{ msgEl.textContent=t; msgEl.style.color=bad?'var(--bad)':'var(--ink)'; };
+  const boxes=Array.from(document.querySelectorAll('#bulkList input:checked'));
+  const plates=boxes.map(x=>x.value);
+  let to=document.getElementById('bulkTo').value;
+  if(to==='__custom__') to=document.getElementById('bulkCustom').value.trim();
+  const date=document.getElementById('bulkDate').value, reason=document.getElementById('bulkReason').value.trim();
+  if(!plates.length) return msg('옮길 차량을 선택해 주세요.',true);
+  if(!to) return msg('새 사업장을 정해 주세요.',true);
+  if(!date) return msg('시행일을 선택해 주세요.',true);
+  if(!reason) return msg('사유를 입력해 주세요.',true);
+  const when=date>todayLocalISO()?`${date}부터 바뀌도록 예약합니다.`:`${date}자로 바로 바뀝니다.`;
+  if(!await appConfirm(`차량 ${plates.length}대를 '${orgNameOn(to,date)}'(으)로 옮깁니다.\n${when}\n\n${plates.map(p=>`${p} (${data.vehicles[p]?.branch||'미배정'})`).join('\n')}\n\n계속 진행하시겠습니까?`)) return;
+  btn.disabled=true;
+  const done=[], same=[], failed=[];
+  for(const p of plates){
+    msg(`저장 중… ${done.length+same.length+failed.length+1}/${plates.length}`);
+    let result='fail';
+    try{ await refreshVehicleFromStorage(p); result=await saveBranchReassignment(p,to,date,reason); }catch(e){ console.error('[KSA 차량관리] 일괄 이동 실패:',p,e.message); }
+    (result==='ok'?done:result==='same'?same:failed).push(p);
+  }
+  btn.disabled=false;
+  renderAll();
+  const text=`${done.length}대 저장${same.length?`, 이미 같은 사업장 ${same.length}대(${same.join(', ')})`:''}`;
+  if(!failed.length){ closeModal(); showAdminToast(`사업장 일괄 이동: ${text}`,'good'); return; }
+  // 실패한 차량만 선택으로 남겨 다시 누르면 그 차량만 저장
+  boxes.forEach(x=>{ x.checked=failed.includes(x.value); });
+  document.getElementById('bulkCount').textContent=`${failed.length}대 선택`;
+  msg(`${text}. 저장하지 못한 ${failed.length}대(${failed.join(', ')})는 선택해 두었습니다. [이동 저장]을 다시 눌러 주세요.`,true);
 }
 
 // 재배치 이력 중 특정 항목의 날짜만 정정 (from/branch는 유지, 새 이력 추가가 아닌 기존 항목 값 수정)
@@ -7421,10 +7671,12 @@ async function saveBranchHistoryDate(plate,idx){
   const input=document.getElementById(`branchHistDate-${plate}-${idx}`);
   const newDate=input?input.value:'';
   if(!newDate){ showAdminToast('⚠ 날짜를 선택해주세요.','bad'); if(input) input.focus(); return; }
-  const prevHistory=JSON.parse(JSON.stringify(v.branchHistory));
+  if(!v.branchHistory[idx].scheduled && newDate>todayLocalISO()){ showAdminToast('⚠ 이미 반영된 재배치는 미래 날짜로 바꿀 수 없습니다. 이력을 삭제한 뒤 새 시행일로 다시 재배치해 주세요.','bad'); return; }
+  const prevHistory=JSON.parse(JSON.stringify(v.branchHistory)), prevBranch=v.branch;
   v.branchHistory[idx].date=newDate;
+  syncVehicleOrg(v); // 예정 건의 시행일을 오늘 이전으로 당기면 바로 반영
   const saved=await saveVehicleMeta(plate);
-  if(!saved){ v.branchHistory=prevHistory; showAdminToast('⚠ 저장 실패: 재배치 이력 날짜 수정이 서버에 반영되지 않았습니다.','bad'); return; }
+  if(!saved){ v.branchHistory=prevHistory; v.branch=prevBranch; showAdminToast('⚠ 저장 실패: 재배치 이력 날짜 수정이 서버에 반영되지 않았습니다.','bad'); return; }
   showAdminToast(`'${plate}' 재배치 이력 날짜가 ${newDate}(으)로 수정되었습니다.`,'good');
   renderAll();openVehicle(plate);
 }
@@ -7434,7 +7686,7 @@ async function deleteBranchHistoryEntry(plate,idx){
   const v=data.vehicles[plate];
   if(!v||!Array.isArray(v.branchHistory)||!v.branchHistory[idx]) return;
   const h=v.branchHistory[idx];
-  const warnMsg=`⚠️ '${plate}' 차량의 아래 재배치 이력을 삭제합니다.\n${h.date||''} : ${h.from||''} → ${h.branch}\n이 작업은 되돌릴 수 없습니다.\n\n계속 진행하시겠습니까?`;
+  const warnMsg=`⚠️ '${plate}' 차량의 아래 재배치 이력을 삭제합니다.\n${h.date||''} : ${orgNameOn(h.from||'',h.date)} → ${orgNameOn(h.branch,h.date)}\n이 작업은 되돌릴 수 없습니다.\n\n계속 진행하시겠습니까?`;
   if(!await appConfirm(warnMsg, {danger:true})) return;
   const prevHistory=v.branchHistory;
   v.branchHistory=v.branchHistory.filter((_,i)=>i!==idx);
@@ -7873,7 +8125,7 @@ function exportToExcel(){
     // 주유게이지는 사진 촬영 또는 텍스트 직접입력("2칸"/"3칸" 등) 방식 — 엑셀에는 사진은 첨부 여부만, 직접입력은 값 그대로 표기
     const daeChaFuelGauge = t.isDaeChaPickup?(isDaeChaFuelGaugePhotoPath(t.daeChaPickupFuelGauge)?('사진 첨부'+(t.daeChaPickupFuelGaugeNote?(' / '+t.daeChaPickupFuelGaugeNote):'')):(t.daeChaPickupFuelGauge||'')):t.isDaeChaReturn?(isDaeChaFuelGaugePhotoPath(t.daeChaReturnFuelGauge)?('사진 첨부'+(t.daeChaReturnFuelGaugeNote?(' / '+t.daeChaReturnFuelGaugeNote):'')):(t.daeChaReturnFuelGauge||'')):'';
     const daeChaCondition = t.isDaeChaPickup?(t.daeChaPickupCondition||''):t.isDaeChaReturn?(t.daeChaReturnCondition||''):'';
-    tripRows.push({'차량번호':p,'지역구분':data.vehicles[p].branch||'','시작일자':excelDateCell(t.isoDate),'종료일자':excelDateCell(t.dateTo||t.isoDate),'시작거리':t.startOdo,'종료거리':t.endOdo,'주행거리(km)':t.distance,'제출자':t.submitter||'','운행자':t.user||'','행선지':t.dest||'','주유비(원)':t.fuel||0,'개인사용여부':t.isPersonal?'개인사용':'','출퇴근사용여부':t.isCommute?(t.commuteDir||'출퇴근사용'):'','출퇴근거리(km)':t.isCommute?(t.distance||0):'','차량상태':t.status||'','대차구분':daeChaGubun,'대차차량번호':t.daeChaPate||'','대차차종':t.daeChaModel||'','대차하이패스':daeChaHipass,'대차주유게이지':daeChaFuelGauge,'대차이상여부':daeChaCondition,'비고':t.note||'','입력일시':t.submittedAt?new Date(t.submittedAt).toLocaleString('ko-KR'):'','최종수정일시':t.lastEditedAt?new Date(t.lastEditedAt).toLocaleString('ko-KR'):''});
+    tripRows.push({'차량번호':p,'지역구분':branchOnDate(data.vehicles[p],t.isoDate,t.branchAtTime),'시작일자':excelDateCell(t.isoDate),'종료일자':excelDateCell(t.dateTo||t.isoDate),'시작거리':t.startOdo,'종료거리':t.endOdo,'주행거리(km)':t.distance,'제출자':t.submitter||'','운행자':t.user||'','행선지':t.dest||'','주유비(원)':t.fuel||0,'개인사용여부':t.isPersonal?'개인사용':'','출퇴근사용여부':t.isCommute?(t.commuteDir||'출퇴근사용'):'','출퇴근거리(km)':t.isCommute?(t.distance||0):'','차량상태':t.status||'','대차구분':daeChaGubun,'대차차량번호':t.daeChaPate||'','대차차종':t.daeChaModel||'','대차하이패스':daeChaHipass,'대차주유게이지':daeChaFuelGauge,'대차이상여부':daeChaCondition,'비고':t.note||'','입력일시':t.submittedAt?new Date(t.submittedAt).toLocaleString('ko-KR'):'','최종수정일시':t.lastEditedAt?new Date(t.lastEditedAt).toLocaleString('ko-KR'):''});
   }));
   const ws2=XLSX.utils.json_to_sheet(tripRows);
   ws2['!cols']=[{wch:12},{wch:16},{wch:10},{wch:10},{wch:10},{wch:10},{wch:12},{wch:10},{wch:10},{wch:20},{wch:10},{wch:10},{wch:12},{wch:14},{wch:10},{wch:10},{wch:12},{wch:10},{wch:10},{wch:12},{wch:20},{wch:20},{wch:18},{wch:18}];
@@ -7885,7 +8137,7 @@ function exportToExcel(){
     const validMonths=monthly.filter(m=>!m.beforeService&&!m.futureMonth&&!m.noData);
     const avg=hasAnyData&&validMonths.length?validMonths.reduce((s,m)=>s+m.rate,0)/validMonths.length:0;
     const yearTotalDist=monthly.reduce((s,m)=>s+(Number(m.distance)||0),0);
-    const row={'차량번호':p,'차종':modelShort(data.vehicles[p]?.model||''),'지역구분':data.vehicles[p].branch||''};
+    const row={'차량번호':p,'차종':modelShort(data.vehicles[p]?.model||''),'지역구분':branchForYear(data.vehicles[p],year)};
     monthly.forEach(m=>{
       const noData=!hasAnyData||m.beforeService||m.futureMonth||m.noData;
       row[`${m.month}월가동율(%)`]=noData?'':Number(m.rate.toFixed(1));
@@ -7937,7 +8189,7 @@ function exportToExcel(){
   XLSX.utils.book_append_sheet(wb,ws5,'개인사용현황');
   XLSX.utils.book_append_sheet(wb,ws6,'출퇴근사용현황');
   if(!viewerMode && fineListSorted().length){
-    const ws7=XLSX.utils.json_to_sheet(fineListSorted().map(f=>({'위반일자':excelDateCell(f.violationDate),'고지 차량번호':f.plate||'','소속 차량':f.origPlate||'','지역구분':data.vehicles[f.origPlate]?.branch||'','종류':f.type||'','금액(원)':Number(f.amount)||0,'운행자':f.driver||'','메모':f.note||'','등록일':(f.createdAt||'').slice(0,10)})));
+    const ws7=XLSX.utils.json_to_sheet(fineListSorted().map(f=>({'위반일자':excelDateCell(f.violationDate),'고지 차량번호':f.plate||'','소속 차량':f.origPlate||'','지역구분':data.vehicles[f.origPlate]?branchOnDate(data.vehicles[f.origPlate],f.violationDate):'','종류':f.type||'','금액(원)':Number(f.amount)||0,'운행자':f.driver||'','메모':f.note||'','등록일':(f.createdAt||'').slice(0,10)})));
     ws7['!cols']=[{wch:12},{wch:14},{wch:12},{wch:16},{wch:12},{wch:12},{wch:10},{wch:30},{wch:12}];
     applyCellFormats(ws7,{0:XLSX_DATE_FMT,5:XLSX_NUM_FMT});
     XLSX.utils.book_append_sheet(wb,ws7,'과태료현황');
@@ -8129,7 +8381,7 @@ async function applyTripRecordImport(rows,resultEl){
       date:p.date, isoDate:p.isoDate, dateTo:p.dateTo, usageDates:p.usageDates,
       startOdo:p.startOdo, endOdo:p.endOdo, distance:p.distance,
       user:p.user, dest:p.dest, fuel:p.fuel, status:p.status, note:p.note,
-      submitter:p.submitter||'(엑셀업로드)', branchAtTime:v.branch,
+      submitter:p.submitter||'(엑셀업로드)', branchAtTime:branchOnDate(v,p.isoDate),
       imgKey:null, isPersonal:p.isPersonal,
       isDaeCha:!!(p.isDaeChaPickup||p.isDaeChaReturn), daeChaPate:p.daeChaPate||'',
       isDaeChaPickup:p.isDaeChaPickup||false, isDaeChaReturn:p.isDaeChaReturn||false,
@@ -8203,8 +8455,8 @@ function downloadManualMonthlyTemplate(){
   });
   // 예시 2행: 같은 차량이 연도 중간에 재배치된 경우 "행을 나눠서" 입력하는 방법을 보여줌.
   // 1행 = 재배치 이전 소속·월, 2행 = 재배치 이후 소속·월(조정배치일자·사유 기재 시 재배치 이력에도 자동 반영됨).
-  const example1={'차량번호':'(예시)12가3456','차종':'아반떼','지역구분':'DT센터','조정배치일자(선택)':'','사유(선택)':'','1월시작거리(km)(선택)':15000};
-  const example2={'차량번호':'(예시)12가3456','차종':'아반떼','지역구분':'퓨처캠','조정배치일자(선택)':'2026-02-05','사유(선택)':'사업장 재배치','1월시작거리(km)(선택)':''};
+  const example1={'차량번호':'(예시)12가3456','차종':'아반떼','지역구분':orgNameNow('DT센터'),'조정배치일자(선택)':'','사유(선택)':'','1월시작거리(km)(선택)':15000};
+  const example2={'차량번호':'(예시)12가3456','차종':'아반떼','지역구분':orgNameNow('퓨처캠'),'조정배치일자(선택)':'2026-02-05','사유(선택)':'사업장 재배치','1월시작거리(km)(선택)':''};
   monthCols.forEach(c=>{ example1[c]=''; example2[c]=''; });
   ['1월가동율(%)','2월가동율(%)'].forEach(c=>example1[c]=70);
   ['1월거리(km)','2월거리(km)'].forEach(c=>example1[c]=1200);
@@ -8217,7 +8469,7 @@ function downloadManualMonthlyTemplate(){
     [''],
     ['① 기본: 차량 1대당 1행 — 지역구분에 현재 소속을 두고, 해당 월의 가동율(%)·거리(km)만 채우면 됩니다.'],
     ['② 연도 중간에 소속(지역구분)이 바뀐 차량은 "행을 나눠서" 입력하세요.'],
-    ['   - 예: 1~2월은 DT센터, 3~7월은 퓨처캠 소속이었다면 같은 차량번호로 2개 행을 만들고,'],
+    [`   - 예: 1~2월은 ${orgNameNow('DT센터')}, 3~7월은 ${orgNameNow('퓨처캠')} 소속이었다면 같은 차량번호로 2개 행을 만들고,`],
     ['     각 행에는 그 기간에 해당하는 월(月) 열만 채우고 나머지 월 열은 비워둡니다.'],
     ['   - 두 번째 행부터는 "조정배치일자"에 소속이 바뀐 날짜를, "사유"에 재배치 사유를 적어주세요.'],
     ['     (조정배치일자+사유를 적으면, 해당 차량 상세보기의 "재배치 이력"에도 자동으로 기록됩니다)'],
@@ -10843,7 +11095,7 @@ async function doSubmit(submitter, plate, rows){
         date: dateDisplay, isoDate, dateTo, usageDates: allDates,
         startOdo:r.startOdo, endOdo:r.endOdo, distance:r.distance,
         user:r.user, dest:r.dest, fuel:r.fuel, status:r.status, note:r.note,
-        submitter:r.user, branchAtTime, imgKey:null, isPersonal:r.isPersonal||false,
+        submitter:r.user, branchAtTime:branchOnDate(data.vehicles[plate], isoDate), imgKey:null, isPersonal:r.isPersonal||false,
         isDaeCha:r.isDaeCha||false, daeChaPate:r.daeChaPate||'',
         isDaeChaPickup:r.isDaeChaPickup||false, isDaeChaReturn:r.isDaeChaReturn||false,
         daeChaModel:r.daeChaModel||'', daeChaPickupHipass:r.daeChaPickupHipass||false,
@@ -11251,7 +11503,7 @@ async function confirmAddVehicle(){
   const model=document.getElementById('newModel').value.trim();
   const branchSel=document.getElementById('newBranch').value;
   const branchCustom=document.getElementById('newBranchCustom').value.trim();
-  const branch=branchSel==='__custom__'?branchCustom:branchSel;
+  const branch=orgNameNow(branchSel==='__custom__'?branchCustom:branchSel);
   const errEl=document.getElementById('addVehicleErr');
   if(!plate){errEl.textContent='차량번호를 입력해주세요.';errEl.style.display='block';return;}
   if(!branch){errEl.textContent='지역구분을 입력해주세요.';errEl.style.display='block';return;}

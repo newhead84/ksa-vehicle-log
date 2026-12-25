@@ -6,11 +6,21 @@ KSA 업무용 차량 운행정보 관리 시스템 (`index.html`) 변경 이력.
 
 ## 2026-12-25
 
+- 2027-01-01부터 새 사업장명 사용: DT센터→본사, 퓨처캠→강남에듀센터, 경기강원→경기, 충북→충북강원, 광주전남제주→전남광주제주 지역본부. 강원지부는 이름을 유지하고 충북강원지역본부 소속으로 바뀜(정렬·지역별 열람 링크). 저장된 데이터는 고치지 않고 날짜에 맞는 이름으로 표시해 2026년 기록은 당시 이름으로 남음. 시행일이 되면 자동으로 바뀌며 QR·열람 링크 주소는 그대로 | 변경: orgNameOn()·orgNameNow()·orgKey()·sameOrg()·orgMatches()·orgOptionLabel()·syncVehicleOrg() 신규, ORG_ORDER, REGION_GROUPS, applyRegistryDefaults(), refreshVehicleFromStorage()
+- 지난 실적은 당시 사업장으로 표시: 월별 가동율 표·비교차트·지역구분별 가동현황·엑셀은 그해 말(올해는 오늘) 소속, 운행기록·개인사용·출퇴근·대차·과태료는 해당 일자 소속 | 변경: branchOnDate(), branchForYear() 신규, renderMonthly(), renderMonthlyCompareChart(), renderRegionSummary(), personalUseTrips(), commuteUseTrips(), daeChaUsagePeriods(), exportToExcel()
+- 재배치: 저장에 실패하면 소속과 이력을 모두 되돌려 다시 시도할 수 있음. 시행일이 미래면 이력에 예정(`branchHistory[].scheduled`)으로만 남고 시행일부터 바뀜 | 변경: pushBranchReassignment(), changeBranch(), saveBranchHistoryDate(), saveBranchReassignment()·applyScheduledMoves() 신규
+- 사업장 일괄 이동: 여러 차량을 같은 사업장·시행일·사유로 한 번에 재배치. 실패한 차량만 다시 저장할 수 있음 | 변경: openBulkMoveModal()·saveBulkMove() 신규
+- 지역구분별 가동현황·운행자별 현황·주사용자에 연도 선택 추가(기본은 올해, 전체 누적 선택 가능) | 변경: renderRegionSummary(), driverSummaryMap(), topDriversForPlate(), syncSummaryYearSelects()·setSummaryYear() 신규
+- 관리자 운행기록 수정: 실제로 바뀐 칸만 저장. 전에는 한 건만 고쳐도 표의 모든 행을 화면 값으로 다시 저장해, 그 사이 운행자가 고친 행선지·주유비가 옛값으로 돌아갈 수 있었음. 고친 기록이 그 사이 수정·삭제됐으면 저장하지 않고 안내. 수정 시각(lastEditedAt)도 바뀐 기록에만 남음 | 변경: saveTripEdits(), adminRowEdits() 신규
+- 대시보드 상단 총대여료·관리 차량 수에서 운용중지(반납) 차량 제외 | 변경: renderStats()
+- 기간 보고서 대여료: 계약 갱신 이력이 있으면 적용 시작일 전에 끝난 달은 갱신 전 금액으로 계산(계약시작일이 바뀌었으면 새 계약시작일, 금액만 바뀌었으면 반영일 기준) | 변경: feeForMonth() 신규, buildPeriodReport()
+- 운행기록 삭제 후 삭제 내역 보관이 실패하면 2회 더 시도하고, 그래도 안 되면 내용을 알림창으로 표시 | 변경: archiveDeletedTrip(), deleteTrip()
+- 2028년 수기 공휴일에 7/17 제헌절, 10/5 추석 대체공휴일 추가 | 변경: KR_HOLIDAYS, KR_HOLIDAY_NAMES
 - 기간 보고서 집계 보정(저장 데이터·필드 변경 없음)
-  - 운용중지(반납) 차량은 반납 뒤 달의 대여료를 더하지 않음. 반납일은 저장하지 않으므로 교체 차량 개시 전날과 마지막 기록일 중 늦은 날이 있는 달까지로 계산
+  - 운용중지(반납) 차량은 반납 뒤 달의 대여료를 더하지 않음. 반납일은 저장하지 않으므로 교체 차량 개시 전날과 마지막 기록일 중 늦은 날이 있는 달까지로 계산. 운용 시작(차량개시일, 없으면 계약시작일, 없으면 첫 기록) 전 기간의 보고서에도 넣지 않음
   - 재배치 차량은 재배치 이력의 날짜로 당시 사업장에 집계(운행 건수·거리·주유비·사고는 해당 일자, 가동율·대여료는 월말 소속). 이력이 없으면 기록에 저장된 당시 소속
   - 재배치 차량은 양쪽 사업장 대수에 나오고, 합계의 차량 수와 평균 가동율은 1대로 계산
-  - 변경: buildPeriodReport(), branchOnDate()·retiredLastDate() 신규, 보고서 화면·인쇄 기준 문구
+  - 변경: buildPeriodReport(), branchOnDate()·retiredLastDate()·retiredFirstDate() 신규, 보고서 화면·인쇄 기준 문구
 - 2027년 수기 공휴일 목록에 대체공휴일 5/3(노동절)·7/19(제헌절)·10/11(한글날)·12/27(성탄절)과 5/1 노동절·7/17 제헌절 추가 | 변경: KR_HOLIDAYS, KR_HOLIDAY_NAMES
 
 ## 2026-12-07
