@@ -35,11 +35,11 @@
 <!--
 =================================================================
   CHANGELOG
+  [2026-12-25] 기간 보고서: 반납 뒤 달 대여료 제외, 재배치 차량 실적은 당시 사업장으로 집계. 2027년 대체공휴일(5/3·7/19·10/11·12/27)과 노동절·제헌절을 수기 공휴일 목록에 추가 | 변경: buildPeriodReport(), branchOnDate()·retiredLastDate() 신규, KR_HOLIDAYS
   [2026-12-07] 복원 안전장치: [복원 실행] 직전 현재 서버 데이터를 파일로 자동 백업, 최종 확인 창에 백업 시점·사라질 기록 수 표시. 2027 대비: 연도 노드 읽기 실패를 조용히 넘기지 않고 오류로 표시 | 변경: confirmRestore(), showRestoreConfirm(), restoreData(), formatBackupTime()·restoreTripKey()·restoreTripMap()·computeRestoreDiff()·fetchCurrentForRestore()·restoreTargetsChanged()·downloadJsonFile() 신규, fetchMergedFleetData(), backupData()
   [2026-12-04] 여러 날 운행 1,000km 이상 제출 막힘 수정: 주행거리 기준을 하루 1,000km × 운행일수로, 넘거나 주유비 150,000원 이상이면 막지 않고 확인 창(계속 진행 시 저장). 수정 화면은 바뀐 행만 확인 | 변경: tripDayCount()·tripLargeValueNotes()·largeTripConfirmItems()·confirmLargeTripValues() 신규, submitDirectInput(), saveTripEdits(), saveUserEdits()
   [2026-12-03] 차량 선택 시 이전 운행일·운행기간 표시(박스 맨 위 줄) + 긴 이전 행선지는 1줄 말줄임·펼치기/접기 | 변경: getLastTripMeta(), renderLastOdoHint()·formatPrevTripDate()·formatPrevTripPeriod()·updateLastDestToggle()·toggleLastDest() 신규, onVehicleSelect(), onVehicleSelectAsync(), .last-odo-hint CSS
   [2026-11-16] 늦은입력 겹침 관리자 확인완료(lateEntryCheckedAt, 처리 대기에서 제외) | 변경: ackLateEntry(), pendingSummaryDetails(), renderPendingSummary()
-  [2026-11-16] 개인사용 점검 시작일 2026-11-01로 변경(11월 이전 건 처리 대기·문제건 집계 제외, 전체보기로는 조회) | 변경: PERSONAL_MONITORING_SINCE
   ※ 이전 변경 이력은 저장소 CHANGELOG.md 참고 (이 주석은 최근 5건만 유지)
 -->
 
@@ -3242,12 +3242,14 @@ const KR_HOLIDAYS = new Set([
   '2027-01-01',                                           // 신정
   '2027-02-06','2027-02-07','2027-02-08','2027-02-09',    // 설날 연휴
   '2027-03-01',                                           // 3·1절
+  '2027-05-01','2027-05-03',                              // 노동절·대체
   '2027-05-05','2027-05-13',                              // 어린이날·부처님오신날
   '2027-06-06',                                           // 현충일 (일요일→대체없음)
+  '2027-07-17','2027-07-19',                              // 제헌절·대체
   '2027-08-15','2027-08-16',                              // 광복절·대체
   '2027-09-14','2027-09-15','2027-09-16',                 // 추석 연휴
-  '2027-10-03','2027-10-04','2027-10-09',                 // 개천절·대체·한글날
-  '2027-12-25',                                           // 크리스마스
+  '2027-10-03','2027-10-04','2027-10-09','2027-10-11',    // 개천절·대체·한글날·대체
+  '2027-12-25','2027-12-27',                              // 크리스마스·대체
   // 2028년
   '2028-01-01',                                           // 신정
   '2028-01-26','2028-01-27','2028-01-28',                 // 설날 연휴
@@ -3286,12 +3288,14 @@ const KR_HOLIDAY_NAMES = {
   '2027-01-01':'신정',
   '2027-02-06':'설날 연휴','2027-02-07':'설날 연휴','2027-02-08':'설날 연휴','2027-02-09':'설날 연휴',
   '2027-03-01':'3·1절',
+  '2027-05-01':'노동절','2027-05-03':'노동절 대체',
   '2027-05-05':'어린이날','2027-05-13':'부처님오신날',
   '2027-06-06':'현충일',
+  '2027-07-17':'제헌절','2027-07-19':'제헌절 대체',
   '2027-08-15':'광복절','2027-08-16':'광복절 대체',
   '2027-09-14':'추석 연휴','2027-09-15':'추석 연휴','2027-09-16':'추석 연휴',
-  '2027-10-03':'개천절','2027-10-04':'개천절 대체','2027-10-09':'한글날',
-  '2027-12-25':'크리스마스',
+  '2027-10-03':'개천절','2027-10-04':'개천절 대체','2027-10-09':'한글날','2027-10-11':'한글날 대체',
+  '2027-12-25':'크리스마스','2027-12-27':'크리스마스 대체',
   '2028-01-01':'신정',
   '2028-01-26':'설날 연휴','2028-01-27':'설날 연휴','2028-01-28':'설날 연휴',
   '2028-03-01':'3·1절',
@@ -5653,40 +5657,88 @@ function periodMonths(type, idx){
 function periodLabel(year, type, idx){
   return `${year}년 ` + (type==='month'?`${idx}월`:type==='quarter'?`${idx}분기`:type==='half'?(idx===1?'상반기':'하반기'):'연간');
 }
+// 그 날짜의 소속 사업장: 재배치 이력(branchHistory) 기준. 이력이 없으면 기록에 저장된 당시 소속(fallback) → 현재 소속.
+function branchOnDate(v, dateIso, fallback){
+  const hist = (Array.isArray(v.branchHistory)?v.branchHistory:[]).filter(h=>h && h.date && h.branch).slice().sort((a,b)=>a.date.localeCompare(b.date));
+  if(!hist.length) return fallback || v.branch || '미배정';
+  let k = -1;
+  hist.forEach((h,i)=>{ if(h.date<=dateIso) k = i; });
+  if(k<0) return hist[0].from || v.originalBranch || v.branch || '미배정';
+  return (k===hist.length-1 ? v.branch : hist[k].branch) || '미배정';
+}
+// 운용중지(반납) 차량의 마지막 운용일 추정(반납일은 따로 저장하지 않음): 교체 차량 개시 전날과 마지막 기록일 중 늦은 날.
+// 운용 중이면 null(제한 없음), 판단할 기록이 없으면 ''
+function retiredLastDate(v){
+  if(v.active!==false) return null;
+  let last = '';
+  (v.trips||[]).forEach(t=>{ const d = t && (t.dateTo || t.isoDate); if(d && d>last) last = d; });
+  Object.keys(v.manualMonthly||{}).forEach(y=>Object.keys(v.manualMonthly[y]||{}).forEach(m=>{
+    if(!v.manualMonthly[y][m]) return;
+    const d = monthRangeIso(Number(y), Number(m)).endIso;
+    if(d>last) last = d;
+  }));
+  const next = v.replacedBy && data.vehicles[v.replacedBy];
+  const nextStart = next && (next.serviceStartDate || next.contractStartDate);
+  if(/^\d{4}-\d{2}-\d{2}$/.test(nextStart||'')){
+    const [y,m,d] = nextStart.split('-').map(Number);
+    const prev = localDateKey(new Date(y, m-1, d-1));
+    if(prev>last) last = prev;
+  }
+  return last;
+}
 function buildPeriodReport(year, type, idx){
   const months = periodMonths(type, idx);
   const start = `${year}-${String(months[0]).padStart(2,'0')}-01`;
   const end = monthRangeIso(year, months[months.length-1]).endIso;
+  const today = todayLocalISO();
   const branches = {};
+  const rowOf = b=>branches[b] = branches[b] || {branch:b, vehicles:0, utilSum:0, utilN:0, distance:0, bizTrips:0, bizFuel:0, personalTrips:0, personalFuel:0, commuteTrips:0, accidents:0, fee:0};
+  const avg = a=>a.reduce((s,x)=>s+x,0)/a.length;
+  let vehicleCount = 0, utilSum = 0, utilN = 0; // 합계 행: 재배치 차량이 두 사업장에 나와도 1대로 계산
   Object.keys(data.vehicles||{}).forEach(p=>{
     const v = data.vehicles[p];
     const mu = monthlyUtilForPlate(p, year).filter(m=>months.includes(m.month));
     const trips = (v.trips||[]).filter(t=>t && (t.isoDate||'')>=start && (t.isoDate||'')<=end);
     const hasManual = mu.some(m=>m.manual);
-    if(v.active===false && !trips.length && !hasManual) return; // 기간 중 기록 없는 운용중지 차량 제외
-    const b = v.branch || '미배정';
-    const r = branches[b] = branches[b] || {branch:b, vehicles:0, utilSum:0, utilN:0, distance:0, bizTrips:0, bizFuel:0, personalTrips:0, personalFuel:0, commuteTrips:0, accidents:0, fee:0};
-    r.vehicles++;
-    const valid = mu.filter(m=>!m.beforeService && !m.futureMonth && !m.noData);
-    if(valid.length){ r.utilSum += valid.reduce((s,m)=>s+m.rate,0)/valid.length; r.utilN++; }
-    r.distance += mu.reduce((s,m)=>s+(Number(m.distance)||0),0);
-    r.fee += (Number(v.fee)||0) * mu.filter(m=>!m.beforeService && !m.futureMonth).length;
+    const lastDate = retiredLastDate(v);
+    if(lastDate!==null && lastDate<start && !trips.length && !hasManual) return; // 기간 전에 반납한 차량 제외
+    vehicleCount++;
+    const seen = new Set(), rates = {}, allRates = [], manualMonths = new Set();
+    const at = b=>{ if(!seen.has(b)){ seen.add(b); rowOf(b).vehicles++; } return rowOf(b); };
+    mu.forEach(m=>{
+      const {startIso, endIso} = monthRangeIso(year, m.month);
+      if(m.manual) manualMonths.add(m.month);
+      if(m.beforeService || m.futureMonth) return;
+      if(lastDate!==null && lastDate<startIso && !m.manual) return; // 반납 뒤 달은 대여료·가동율에서 제외
+      // 가동율·대여료는 그 달 말(진행 중인 달은 오늘, 반납한 달은 마지막 운용일) 소속에 한 번만 반영
+      let ref = endIso>today ? today : endIso;
+      if(lastDate && lastDate>=startIso && lastDate<ref) ref = lastDate;
+      const b = (m.manual && m.branch) || branchOnDate(v, ref);
+      const r = at(b);
+      r.fee += Number(v.fee)||0;
+      if(m.manual) r.distance += Number(m.distance)||0;
+      if(!m.noData){ (rates[b] = rates[b] || []).push(m.rate); allRates.push(m.rate); }
+    });
+    Object.keys(rates).forEach(b=>{ const r = rowOf(b); r.utilSum += avg(rates[b]); r.utilN++; });
+    if(allRates.length){ utilSum += avg(allRates); utilN++; }
     trips.forEach(t=>{
+      const r = at(branchOnDate(v, t.isoDate, t.branchAtTime));
       if(t.isPersonal){ r.personalTrips++; r.personalFuel += Number(t.fuel)||0; }
       else if(t.isCommute) r.commuteTrips++;
       else { r.bizTrips++; r.bizFuel += Number(t.fuel)||0; }
+      if(!t.isPersonal && !t.isCommute && !manualMonths.has(Number(t.isoDate.slice(5,7)))) r.distance += Number(t.distance)||0;
     });
+    if(!seen.size) at(branchOnDate(v, end)); // 개시 전·미래 기간만 있는 차량도 대수에는 지금처럼 포함
   });
   Object.values(data.accidents||{}).forEach(a=>{
     const d = String(a?.occurredAt||'').slice(0,10);
     if(!d || d<start || d>end) return;
-    const b = data.vehicles[a.ourVehicle?.plate]?.branch || '미확인';
-    const r = branches[b] = branches[b] || {branch:b, vehicles:0, utilSum:0, utilN:0, distance:0, bizTrips:0, bizFuel:0, personalTrips:0, personalFuel:0, commuteTrips:0, accidents:0, fee:0};
-    r.accidents++;
+    const v = data.vehicles[a.ourVehicle?.plate];
+    rowOf(v ? branchOnDate(v, d, a.ourVehicle?.org) : '미확인').accidents++;
   });
   const rows = Object.values(branches).sort((x,y)=>compareByOrg(x.branch,y.branch)).map(r=>({...r, util: r.utilN ? r.utilSum/r.utilN : null}));
-  const total = rows.reduce((t,r)=>{ ['vehicles','distance','bizTrips','bizFuel','personalTrips','personalFuel','commuteTrips','accidents','fee'].forEach(k=>t[k]+=r[k]); t.utilSum+=r.utilSum; t.utilN+=r.utilN; return t; },
-    {branch:'합계', vehicles:0, utilSum:0, utilN:0, distance:0, bizTrips:0, bizFuel:0, personalTrips:0, personalFuel:0, commuteTrips:0, accidents:0, fee:0});
+  const total = rows.reduce((t,r)=>{ ['distance','bizTrips','bizFuel','personalTrips','personalFuel','commuteTrips','accidents','fee'].forEach(k=>t[k]+=r[k]); return t; },
+    {branch:'합계', vehicles:vehicleCount, utilSum, utilN, distance:0, bizTrips:0, bizFuel:0, personalTrips:0, personalFuel:0, commuteTrips:0, accidents:0, fee:0});
   total.util = total.utilN ? total.utilSum/total.utilN : null; // 차량 평균
   return {label:periodLabel(year,type,idx), start, end, rows, total};
 }
@@ -5744,7 +5796,7 @@ async function renderPeriodReport(){
     <div style="font-weight:700;color:var(--navy);margin-bottom:6px;">${escapeHtml(r.label)} <span class="muted" style="font-weight:400;font-size:12px;">(${r.start} ~ ${r.end})</span></div>
     <div class="table-scroll"><table class="data-table pr-table" style="width:100%;font-size:12px;"><thead><tr>${head}</tr></thead>
       <tbody>${r.rows.map(x=>tr(x,false)).join('')}${tr(r.total,true)}</tbody></table></div>
-    <div class="muted" style="font-size:11.5px;line-height:1.6;margin-top:8px;word-break:keep-all;overflow-wrap:break-word;">· 평균 가동율: 업무일 기준 월 가동율의 차량별 평균(개인·출퇴근·대차인수/반납 제외, 개시 전·미입력 달 제외) · 업무 주행: 월별 집계(수기기록 포함) · 건수·주유비: 운행 시작일 기준 · 대여료: 월 대여료 × 운용 개월 · 사업장: 현재 소속 기준</div>
+    <div class="muted" style="font-size:11.5px;line-height:1.6;margin-top:8px;word-break:keep-all;overflow-wrap:break-word;">· 평균 가동율: 업무일 기준 월 가동율의 차량별 평균(개인·출퇴근·대차인수/반납 제외, 개시 전·미입력 달 제외) · 업무 주행: 월별 집계(수기기록 포함) · 건수·주유비: 운행 시작일 기준 · 대여료: 월 대여료 × 운용 개월(반납 차량은 교체 차량 개시 전 또는 마지막 기록 달까지) · 사업장: 운행 당시 소속 기준(가동율·대여료는 월말 소속), 재배치 차량은 양쪽 대수에 포함되고 합계는 1대</div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
       <button type="button" class="btn btn-ghost" style="font-size:13px;padding:7px 14px;" onclick="exportPeriodReportExcel()">엑셀 저장</button>
       <button type="button" class="btn btn-primary" style="font-size:13px;padding:7px 14px;" onclick="printPeriodReport()">인쇄 / PDF 저장</button>
@@ -5783,7 +5835,7 @@ function printPeriodReport(){
     <h1>업무용 차량 운행 현황 보고 — ${escapeHtml(r.label)}</h1>
     <div class="sub">기간 ${r.start} ~ ${r.end} · 작성일 ${todayLocalISO()} · 회원홍보자산실</div>
     <table><thead><tr>${head}</tr></thead><tbody>${r.rows.map(x=>tr(x)).join('')}${tr(r.total,'total')}</tbody></table>
-    <div class="note">· 평균 가동율: 업무일 기준 월 가동율의 차량별 평균(개인사용·출퇴근·대차인수/반납 제외, 개시 전·미입력 달 제외)<br>· 업무 주행: 월별 집계(수기기록 포함, 개인·출퇴근 제외) · 건수·주유비: 운행 시작일 기준 · 대여료: 월 대여료 × 운용 개월 · 사업장: 현재 소속 기준</div>
+    <div class="note">· 평균 가동율: 업무일 기준 월 가동율의 차량별 평균(개인사용·출퇴근·대차인수/반납 제외, 개시 전·미입력 달 제외)<br>· 업무 주행: 월별 집계(수기기록 포함, 개인·출퇴근 제외) · 건수·주유비: 운행 시작일 기준 · 대여료: 월 대여료 × 운용 개월(반납 차량은 교체 차량 개시 전 또는 마지막 기록 달까지) · 사업장: 운행 당시 소속 기준(가동율·대여료는 월말 소속), 재배치 차량은 양쪽 대수에 포함되고 합계는 1대</div>
     <script>document.fonts.ready.then(()=>setTimeout(()=>window.print(),200));<\/script>
     </body></html>`);
   w.document.close();
