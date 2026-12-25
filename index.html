@@ -38,8 +38,8 @@
   [2026-12-25] 2027-01-01부터 새 사업장명을 날짜에 맞춰 표시(저장 데이터는 그대로, 2026년 기록은 당시 이름), 지난 실적은 당시 사업장으로 표시, 재배치 실패 뒤 재시도·시행일 예약, 사업장 일괄 이동, 현황 연도 선택 | 변경: orgNameOn()·branchForYear()·openBulkMoveModal()·saveBulkMove()·setSummaryYear() 신규, branchOnDate(), pushBranchReassignment(), changeBranch(), REGION_GROUPS
   [2026-12-25] 관리자 수정은 바뀐 칸만 저장(그 사이 운행자가 고친 내용 유지), 총대여료·관리 차량에서 반납 차량 제외, 기간 보고서에 대여료 갱신 이력 반영, 삭제 내역 보관 실패 안내, 2028년 제헌절·추석 대체 추가 | 변경: saveTripEdits()·adminRowEdits() 신규, renderStats(), feeForMonth() 신규, deleteTrip()·archiveDeletedTrip(), KR_HOLIDAYS
   [2026-12-25] 기간 보고서: 반납 뒤 달 대여료 제외, 재배치 차량 실적은 당시 사업장으로 집계. 2027년 대체공휴일(5/3·7/19·10/11·12/27)과 노동절·제헌절을 수기 공휴일 목록에 추가 | 변경: buildPeriodReport(), branchOnDate()·retiredLastDate() 신규, KR_HOLIDAYS
+  [2026-12-25] 코드 검토 반영: 재배치 예정일을 이미 반영된 재배치보다 앞으로 당기는 것 차단, 대여료 이력은 기록 순서로 계산, 사고 이력 검색에 접수자 새 사업장명 포함, 중복 입력된 기록은 고친 행만 저장, 일괄 이동 중 창을 닫아도 실패 차량 안내 | 변경: saveBranchHistoryDate(), feeForMonth(), renderAccidentHistory(), saveTripEdits(), saveBulkMove(), tripOfRow() 신규
   [2026-12-07] 복원 안전장치: [복원 실행] 직전 현재 서버 데이터를 파일로 자동 백업, 최종 확인 창에 백업 시점·사라질 기록 수 표시. 2027 대비: 연도 노드 읽기 실패를 조용히 넘기지 않고 오류로 표시 | 변경: confirmRestore(), showRestoreConfirm(), restoreData(), formatBackupTime()·restoreTripKey()·restoreTripMap()·computeRestoreDiff()·fetchCurrentForRestore()·restoreTargetsChanged()·downloadJsonFile() 신규, fetchMergedFleetData(), backupData()
-  [2026-12-04] 여러 날 운행 1,000km 이상 제출 막힘 수정: 주행거리 기준을 하루 1,000km × 운행일수로, 넘거나 주유비 150,000원 이상이면 막지 않고 확인 창(계속 진행 시 저장). 수정 화면은 바뀐 행만 확인 | 변경: tripDayCount()·tripLargeValueNotes()·largeTripConfirmItems()·confirmLargeTripValues() 신규, submitDirectInput(), saveTripEdits(), saveUserEdits()
   ※ 이전 변경 이력은 저장소 CHANGELOG.md 참고 (이 주석은 최근 5건만 유지)
 -->
 
@@ -4412,7 +4412,7 @@ function renderAccidentHistory(){
   if(badgeEl) badgeEl.textContent = list.length ? `${list.length}건` : '';
   if(q){
     list = list.filter(a=>{
-      const hay = [a.ourVehicle?.plate, a.ourVehicle?.org, a.ourVehicle?.model, a.reportedBy?.name, a.reportedBy?.org, orgNameOn(a.ourVehicle?.org, String(a.occurredAt||'').slice(0,10))].filter(Boolean).join(' ').toLowerCase();
+      const hay = [a.ourVehicle?.plate, a.ourVehicle?.org, a.ourVehicle?.model, a.reportedBy?.name, a.reportedBy?.org, orgNameOn(a.ourVehicle?.org, String(a.occurredAt||'').slice(0,10)), orgNameOn(a.reportedBy?.org, String(a.occurredAt||'').slice(0,10))].filter(Boolean).join(' ').toLowerCase();
       return hay.includes(q);
     });
   }
@@ -5797,13 +5797,13 @@ function retiredFirstDate(v){
   }));
   return ds.sort()[0] || '';
 }
-// 그 달의 월 대여료: 계약 갱신 이력(contractHistory)을 최근 것부터 거슬러, 적용 시작일 전에 끝난 달은 갱신 전 금액.
+// 그 달의 월 대여료: 계약 갱신 이력(contractHistory)을 나중에 기록한 것부터 거슬러, 적용 시작일 전에 끝난 달은 갱신 전 금액.
 // 적용 시작일 = 갱신 때 계약시작일이 바뀌었으면 새 계약시작일, 금액만 바뀌었으면 반영일
 function feeForMonth(v, monthEndIso){
   let fee = Number(v.fee)||0;
   (Array.isArray(v.contractHistory)?v.contractHistory:[]).filter(Boolean)
     .map((h,i)=>({h, i, from:(h.newContractStartDate && h.newContractStartDate!==h.prevContractStartDate) ? h.newContractStartDate : (h.date||'')}))
-    .sort((a,b)=>b.from.localeCompare(a.from) || b.i-a.i)
+    .sort((a,b)=>b.i-a.i) // 미래 계약을 먼저 올린 뒤 금액을 정정해도 순서가 뒤집히지 않게 기록 순서로 되돌림
     .forEach(({h,from})=>{ if(from && monthEndIso<from && h.prevFee!=null) fee = Number(h.prevFee)||0; });
   return fee;
 }
@@ -6464,14 +6464,14 @@ function openVehicle(plate){
     <div class="branch-edit">
       <label class="muted" style="font-size:12px;">지역구분</label>
       <select id="branchSelect-${plate}">
-        ${allBranches.map(b=>`<option value="${b}" ${b===v.branch?'selected':''}>${orgOptionLabel(b)}</option>`).join('')}
+        ${allBranches.map(b=>`<option value="${escapeHtml(b)}" ${b===v.branch?'selected':''}>${escapeHtml(orgOptionLabel(b))}</option>`).join('')}
         <option value="__custom__">직접 입력…</option>
       </select>
       <input id="branchCustom-${plate}" placeholder="새 지역구분 입력" style="display:none;width:160px;">
       <input type="date" id="branchDate-${plate}" value="${todayLocalISO()}" title="재배치 일자" style="width:140px;">
       <input id="branchReason-${plate}" placeholder="재배치 사유 (필수)" title="재배치 사유 (필수)" style="width:160px;">
       <button class="btn btn-primary" style="padding:6px 12px;font-size:12px;" onclick="changeBranch('${plate}')">재배치 반영</button>
-      ${v.originalBranch&&!sameOrg(v.originalBranch,v.branch)?`<span class="orig">최초 배정: ${v.originalBranch}</span>`:''}
+      ${v.originalBranch&&!sameOrg(v.originalBranch,v.branch)?`<span class="orig">최초 배정: ${escapeHtml(v.originalBranch)}</span>`:''}
       <button class="btn" style="padding:6px 12px;font-size:12px;${v.addedManually?'':'margin-left:auto;'}${v.active===false?'background:var(--good);color:#fff;':'background:none;border:1px solid var(--bad);color:var(--bad);'}" onclick="toggleVehicleActive('${plate}')">${v.active===false?'운용 재개':'운용 중지'}</button>
       ${v.addedManually?`<button class="btn" style="padding:6px 12px;font-size:12px;margin-left:auto;background:var(--bad);color:#fff;border:none;" onclick="deleteVehicleForever('${plate}')" title="수동으로 추가한 테스트 차량을 명단에서 완전히 삭제합니다">🗑 완전 삭제</button>`:''}
     </div>
@@ -6619,7 +6619,7 @@ function openVehicle(plate){
     <table id="tripTable-${plate}" class="trip-table">
       <thead><tr><th>운행기간</th><th>시작거리</th><th>종료거리</th><th>거리(누계)</th><th>제출자</th><th>운행자</th><th>행선지</th><th>주유비</th><th>상태</th><th>구분</th><th>대차번호</th><th>비고</th><th></th></tr></thead>
       <tbody>
-        ${visible.map(({t,i})=>`<tr data-trip-idx="${i}" data-key="${escapeHtml(tripKeyOf(t))}" data-dir="${escapeHtml(t.commuteDir||'')}">
+        ${visible.map(({t,i})=>`<tr data-trip-idx="${i}" data-key="${escapeHtml(tripKeyOf(t))}" data-nth="${trips.slice(0,i).filter(x=>x && x.isoDate===t.isoDate && tripKeyOf(x)===tripKeyOf(t)).length}" data-dir="${escapeHtml(t.commuteDir||'')}">
           <td class="trip-period" data-label="운행기간">
             <span class="trip-date-wrap">
               <span class="view-val">${t.isoDate?formatTripDateDisplay(t.isoDate,t.dateTo):(t.date||'')}</span>
@@ -7128,6 +7128,10 @@ function adminRowEdits(tr){
   ed.any = ed.inputs.length>0 || ed.dates || ed.personal || ed.daecha || ed.commute;
   return ed;
 }
+// 화면의 행이 가리키는 기록. 같은 내용으로 두 번 입력된 기록은 순번(data-nth)으로 구분한다
+function tripOfRow(plate, tr){
+  return (data.vehicles[plate].trips||[]).filter(x=>x && tripKeyOf(x)===tr.dataset.key).sort(tripChronoCompare)[Number(tr.dataset.nth)||0];
+}
 async function saveTripEdits(plate){
   const table=document.getElementById('tripTable-'+plate);
   if(!table||!data.vehicles[plate]) return;
@@ -7135,6 +7139,7 @@ async function saveTripEdits(plate){
   // 저장 전 입력값 검증 (분명한 오류는 차단, 큰 주행거리·주유비는 아래에서 확인 창)
   const largeRows = [];
   for(const tr of table.querySelectorAll('tbody tr')){
+    if(!adminRowEdits(tr).any) continue; // 저장하지 않는 행은 검증하지 않음
     const startInp=tr.querySelector('[data-f="startOdo"]');
     const endInp=tr.querySelector('[data-f="endOdo"]');
     const fuelInp=tr.querySelector('[data-f="fuel"]');
@@ -7157,7 +7162,7 @@ async function saveTripEdits(plate){
     // 관리자 수정 화면에서 다른 행을 편집할 때 이 행이 그대로 있다는 이유만으로 저장 전체가
     // 막히지 않도록 동일한 예외를 적용한다.
     // 행은 화면을 그릴 때의 기록 키(data-key)로 찾는다(저장 실패 뒤 최신 기록이 섞여 순서가 바뀌어도 다른 기록을 고치지 않게)
-    const origTrip=data.vehicles[plate].trips.find(x=>x && tripKeyOf(x)===tr.dataset.key);
+    const origTrip=tripOfRow(plate, tr);
     const isDaeChaPickupOnly=!!(origTrip && origTrip.isDaeChaPickup && !origTrip.isDaeChaReturn && daechaChk?.checked);
     if(e<=s && !(isDaeChaPickupOnly && e===s)){
       showAdminToast(`저장 실패: 종료거리(${e.toLocaleString()})가 시작거리(${s.toLocaleString()})보다 작거나 같습니다. 값을 확인해 주세요.`,'bad');
@@ -7183,7 +7188,7 @@ async function saveTripEdits(plate){
   const edits=[];
   table.querySelectorAll('tbody tr').forEach(tr=>{
     const ed=adminRowEdits(tr);
-    if(ed.any) edits.push({tr, ed, key:tr.dataset.key});
+    if(ed.any) edits.push({tr, ed});
   });
   if(!edits.length){ showAdminToast('바뀐 내용이 없습니다.','good'); toggleEditMode(plate); return; }
   // 저장 직전 해당 차량만 최신 재조회 (다른 사용자 제출 유실 방지). 2027년 이후로 바꾼 일자가 있으면 해당 연도도 미리 로드
@@ -7192,7 +7197,7 @@ async function saveTripEdits(plate){
   if(!vr) return;
   const v=data.vehicles[plate];
   if(!v) return;
-  edits.forEach(x=>{ x.target=(v.trips||[]).find(t=>t && tripKeyOf(t)===x.key); });
+  edits.forEach(x=>{ x.target=tripOfRow(plate, x.tr); });
   if(edits.some(x=>!x.target)){
     showAdminToast('⚠ 고친 기록 중 그 사이 다른 사용자가 수정하거나 삭제한 것이 있어 저장하지 않았습니다. 창을 닫고 다시 열어 확인해 주세요.','bad');
     return;
@@ -7657,7 +7662,9 @@ async function saveBulkMove(){
   btn.disabled=false;
   renderAll();
   const text=`${done.length}대 저장${same.length?`, 이미 같은 사업장 ${same.length}대(${same.join(', ')})`:''}`;
-  if(!failed.length){ closeModal(); showAdminToast(`사업장 일괄 이동: ${text}`,'good'); return; }
+  const open=msgEl.isConnected && document.getElementById('modalOverlay').classList.contains('show'); // 저장 중 창을 닫았거나 다른 창을 연 경우 구분
+  if(!failed.length){ if(open) closeModal(); showAdminToast(`사업장 일괄 이동: ${text}`,'good'); return; }
+  if(!open){ showAdminToast(`⚠ 사업장 일괄 이동: ${text}. 저장하지 못한 ${failed.length}대(${failed.join(', ')})는 다시 이동해 주세요.`,'bad'); return; }
   // 실패한 차량만 선택으로 남겨 다시 누르면 그 차량만 저장
   boxes.forEach(x=>{ x.checked=failed.includes(x.value); });
   document.getElementById('bulkCount').textContent=`${failed.length}대 선택`;
@@ -7672,6 +7679,8 @@ async function saveBranchHistoryDate(plate,idx){
   const newDate=input?input.value:'';
   if(!newDate){ showAdminToast('⚠ 날짜를 선택해주세요.','bad'); if(input) input.focus(); return; }
   if(!v.branchHistory[idx].scheduled && newDate>todayLocalISO()){ showAdminToast('⚠ 이미 반영된 재배치는 미래 날짜로 바꿀 수 없습니다. 이력을 삭제한 뒤 새 시행일로 다시 재배치해 주세요.','bad'); return; }
+  // 예정 건을 이미 반영된 재배치보다 앞 날짜로 당기면 현재 소속이 옛 이동으로 바뀌므로 막는다
+  if(v.branchHistory[idx].scheduled && newDate<=todayLocalISO() && v.branchHistory.some(h=>h && !h.scheduled && h.date>newDate)){ showAdminToast('⚠ 이미 반영된 재배치보다 앞 날짜로는 바꿀 수 없습니다. 날짜를 다시 확인해 주세요.','bad'); return; }
   const prevHistory=JSON.parse(JSON.stringify(v.branchHistory)), prevBranch=v.branch;
   v.branchHistory[idx].date=newDate;
   syncVehicleOrg(v); // 예정 건의 시행일을 오늘 이전으로 당기면 바로 반영

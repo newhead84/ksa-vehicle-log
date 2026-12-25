@@ -6,6 +6,7 @@ KSA 업무용 차량 운행정보 관리 시스템 (`index.html`) 변경 이력.
 
 ## 2026-12-25
 
+- 코드 검토 반영: 재배치 예정일을 이미 반영된 재배치보다 앞 날짜로 당기는 것을 막음(현재 소속이 옛 이동으로 바뀌는 문제), 대여료 이력은 기록한 순서로 거슬러 계산(미래 계약을 먼저 올린 뒤 금액만 정정하면 지난 달 금액이 틀리던 문제), 사고 이력 검색에 접수자 새 사업장명 포함, 중복 입력된 기록은 고친 행만 저장, 일괄 이동 중 창을 닫아도 실패 차량 안내, 고치지 않은 행은 저장 전 검증에서 제외 | 변경: saveBranchHistoryDate(), feeForMonth(), renderAccidentHistory(), saveTripEdits(), saveBulkMove(), tripOfRow() 신규
 - 2027-01-01부터 새 사업장명 사용: DT센터→본사, 퓨처캠→강남에듀센터, 경기강원→경기, 충북→충북강원, 광주전남제주→전남광주제주 지역본부. 강원지부는 이름을 유지하고 충북강원지역본부 소속으로 바뀜(정렬·지역별 열람 링크). 저장된 데이터는 고치지 않고 날짜에 맞는 이름으로 표시해 2026년 기록은 당시 이름으로 남음. 시행일이 되면 자동으로 바뀌며 QR·열람 링크 주소는 그대로 | 변경: orgNameOn()·orgNameNow()·orgKey()·sameOrg()·orgMatches()·orgOptionLabel()·syncVehicleOrg() 신규, ORG_ORDER, REGION_GROUPS, applyRegistryDefaults(), refreshVehicleFromStorage()
 - 지난 실적은 당시 사업장으로 표시: 월별 가동율 표·비교차트·지역구분별 가동현황·엑셀은 그해 말(올해는 오늘) 소속, 운행기록·개인사용·출퇴근·대차·과태료는 해당 일자 소속 | 변경: branchOnDate(), branchForYear() 신규, renderMonthly(), renderMonthlyCompareChart(), renderRegionSummary(), personalUseTrips(), commuteUseTrips(), daeChaUsagePeriods(), exportToExcel()
 - 재배치: 저장에 실패하면 소속과 이력을 모두 되돌려 다시 시도할 수 있음. 시행일이 미래면 이력에 예정(`branchHistory[].scheduled`)으로만 남고 시행일부터 바뀜 | 변경: pushBranchReassignment(), changeBranch(), saveBranchHistoryDate(), saveBranchReassignment()·applyScheduledMoves() 신규
