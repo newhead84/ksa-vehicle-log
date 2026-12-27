@@ -3,9 +3,11 @@
 # - 최근 7일치 보관 + 달마다 마지막 백업 1부는 계속 보관. 새 백업이 정상 저장된 경우에만 7일 지난 파일을 지운다(실패하면 기존 파일 유지)
 # - 사진 원본(Storage: 영수증·사고·대차): DB에 기록된 경로 중 아직 받지 않은 파일만 내려받아 photos 폴더에 보관(지우지 않음)
 # - 저장 위치: 문서\KSA-vehicle-backup
+# - 백업이 실패하면 Windows 알림을 띄운다(닫을 때까지 화면에 남음). 유가·공휴일 자동 갱신이 멈췄거나 곧 멈출 것 같을 때도 알린다
 param(
   [int]$KeepDays = 7,        # 최근 N일치 보관, 그보다 오래된 DB 백업 파일은 자동 삭제
-  [int]$PhotoMinutes = 40    # 1회 실행당 사진 받기 최대 시간(분). 남은 사진은 다음 실행 때 이어서 받음
+  [int]$PhotoMinutes = 40,   # 1회 실행당 사진 받기 최대 시간(분). 남은 사진은 다음 실행 때 이어서 받음
+  [switch]$TestAlert         # 백업하지 않고 시험 알림만 띄움
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,16 +25,39 @@ $LogFile       = Join-Path $BackupDir 'backup.log'
 $FailFlag      = Join-Path $BackupDir 'LAST-BACKUP-FAILED.txt'
 $PhotoDir      = Join-Path $BackupDir 'photos'
 $PhotoFailFlag = Join-Path $BackupDir 'LAST-PHOTO-BACKUP-FAILED.txt'
+$AutoAlertFile = Join-Path $BackupDir '.auto-update-alert'      # 자동 갱신 알림을 마지막으로 띄운 날짜(하루 한 번만)
+$RepoFeed      = 'https://github.com/newhead84/ksa-vehicle-log/commits/main.atom'   # GitHub API는 같은 IP를 쓰는 사람이 많으면 시간당 한도(403)에 걸려 공개 커밋 피드를 쓴다
 New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
 
 $Http = New-Object System.Net.Http.HttpClient
 $Http.Timeout = [TimeSpan]::FromSeconds(120)
 $Http.DefaultRequestHeaders.Referrer = [Uri]$Referer
+$Http.DefaultRequestHeaders.UserAgent.ParseAdd('ksa-db-backup')   # GitHub는 User-Agent가 없으면 거부할 수 있음
 
 function Write-Log([string]$msg) {
   $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg
   Add-Content -Path $LogFile -Value $line -Encoding UTF8
   Write-Host $line   # Write-Output을 쓰면 함수 반환값(토큰)에 섞이므로 화면 출력만
+}
+
+# Windows 알림. 닫을 때까지 화면에 남고, 놓쳐도 알림 센터에 남는다. 알림을 띄울 수 없으면 메시지 창(시간이 지나면 닫힘)으로 대신한다
+function Show-Alert([string]$title, [string]$body) {
+  Write-Log ('알림: {0} / {1}' -f $title, $body)
+  try {
+    [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime]
+    $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+    $xml.LoadXml(('<toast scenario="reminder"><visual><binding template="ToastGeneric"><text>{0}</text><text>{1}</text></binding></visual><actions><action content="백업 폴더 열기" activationType="protocol" arguments="{2}"/><action content="닫기" activationType="system" arguments="dismiss"/></actions></toast>' -f
+      [Security.SecurityElement]::Escape($title), [Security.SecurityElement]::Escape($body), [Security.SecurityElement]::Escape(([Uri]$BackupDir).AbsoluteUri)))
+    $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+    $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId)
+    $setting = [string]$notifier.Setting   # 이 PC에서 처음 띄울 때는 빈 값(0x80070490)이다. 꺼졌다고 분명히 나올 때만 메시지 창으로 넘긴다
+    if ($setting -and $setting -ne 'Enabled') { throw ('Windows 알림이 꺼져 있음: ' + $setting) }
+    $notifier.Show((New-Object Windows.UI.Notifications.ToastNotification($xml)))
+  } catch {
+    Write-Log ('Windows 알림을 띄우지 못해 메시지 창으로 대신합니다: ' + $_.Exception.Message)
+    try { [void](New-Object -ComObject WScript.Shell).Popup($body, 600, $title, 0x1030) } catch { Write-Log ('메시지 창도 띄우지 못했습니다: ' + $_.Exception.Message) }
+  }
 }
 
 function Read-Response($resp) {
@@ -46,6 +71,29 @@ function Http-Get([string]$url) { return Read-Response ($Http.GetAsync($url).Get
 function Http-Post([string]$url, [string]$body, [string]$type) {
   $content = New-Object System.Net.Http.StringContent($body, [Text.Encoding]::UTF8, $type)
   return Read-Response ($Http.PostAsync($url, $content).GetAwaiter().GetResult())
+}
+
+# PC를 막 켠 뒤에는 인터넷이 늦게 붙을 수 있어, 서버에 닿을 때까지 최대 10분 기다린다(헛알림 방지)
+function Wait-Network {
+  $until = (Get-Date).AddMinutes(10)
+  while ($true) {
+    try { [void]$Http.GetAsync("$DbUrl/fuel-price.json").GetAwaiter().GetResult(); return } catch { if ((Get-Date) -ge $until) { return } }
+    Start-Sleep -Seconds 20
+  }
+}
+
+# GitHub 예약 작업(유가·공휴일 자동 갱신) 점검. 공개 저장소는 60일 동안 변경이 없으면 예약 작업이 꺼진다. 반환: 알릴 문구(없으면 '')
+function Get-AutoUpdateWarning {
+  $updated = [string](Http-Get "$DbUrl/fuel-price.json" | ConvertFrom-Json).updatedAt
+  if ($updated -match '^\d{4}-\d{2}-\d{2}') {
+    $days = [int]((Get-Date).Date - [datetime]::ParseExact($Matches[0], 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)).TotalDays
+    if ($days -gt 3) { return "유가·공휴일 자동 갱신이 ${days}일째 멈춰 있습니다. GitHub 저장소의 Actions 화면에서 두 작업을 확인하고, 꺼져 있으면 Enable workflow를 눌러 주세요." }
+  }
+  if ((Http-Get $RepoFeed) -notmatch '<updated>([^<]+)</updated>') { throw 'GitHub 커밋 피드에서 날짜를 찾지 못했습니다' }
+  $pushed = $Matches[1]   # 가장 최근 커밋 시각
+  $idle = [int][math]::Floor(((Get-Date).ToUniversalTime() - ([datetime]$pushed).ToUniversalTime()).TotalDays)
+  if ($idle -ge 50) { return "GitHub 저장소가 ${idle}일 동안 바뀌지 않았습니다. 60일이 되면 유가·공휴일 자동 갱신이 꺼집니다. 그 전에 Claude에게 차량관리 정기 점검을 맡겨 주세요." }
+  return ''
 }
 
 # 읽기 권한용 토큰. 익명 로그인 계정 1개를 만들어 두고 다음부터는 갱신만 한다(계정이 매일 늘지 않도록).
@@ -88,8 +136,16 @@ function Find-Photos($o, [string]$plate, [string]$parentKey) {
     }
   }
 }
+if ($TestAlert) {
+  Show-Alert '차량관리 백업 알림 시험' '이 알림이 보이면 정상입니다. 백업이 실패하면 이렇게 알려 드립니다.'
+  $Http.Dispose()
+  exit 0
+}
 $exitCode = 0
+$alerts = New-Object System.Collections.Generic.List[object]   # 알림은 모든 처리가 끝난 뒤 띄운다
+$photoFailedBefore = Test-Path $PhotoFailFlag
 try {
+  Wait-Network
   $idToken = Get-IdToken
   $auth = [Uri]::EscapeDataString($idToken)
 
@@ -206,14 +262,32 @@ try {
     Write-Log ('사진 백업 오류(DB 백업은 정상 저장됨): ' + $_.Exception.Message)
     Set-Content -Path $PhotoFailFlag -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm') + "`r`n사진 백업 오류: " + $_.Exception.Message) -Encoding UTF8
   }
+  # 사진은 다음 실행 때 다시 받으므로 두 번 이어서 실패했을 때만 알린다
+  if ($photoFailedBefore -and (Test-Path $PhotoFailFlag)) {
+    $alerts.Add(@('차량관리 사진 백업 실패', '사진 백업이 두 번 이상 이어서 실패했습니다. 운행기록 백업은 정상입니다. Claude에게 확인을 맡겨 주세요.'))
+  }
+
+  # 자동 갱신 점검(하루 한 번만 알림). 점검에 실패해도 백업 결과에는 영향 없음
+  try {
+    $warn = Get-AutoUpdateWarning
+    $todayText = Get-Date -Format 'yyyy-MM-dd'
+    if ($warn -and -not ((Test-Path $AutoAlertFile) -and ([string](Get-Content $AutoAlertFile -Raw)).Trim() -eq $todayText)) {
+      $alerts.Add(@('차량관리 자동 갱신 확인 필요', $warn))
+      Set-Content -Path $AutoAlertFile -Value $todayText -Encoding ASCII
+    }
+  } catch { Write-Log ('자동 갱신 점검을 하지 못했습니다: ' + $_.Exception.Message) }
 } catch {
   $exitCode = 1
   $msg = '백업 실패: ' + $_.Exception.Message + ' (기존 백업 파일은 그대로 유지)'
   Write-Log $msg
   Set-Content -Path $FailFlag -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm') + "`r`n" + $msg + "`r`n자세한 내용은 backup.log 참고") -Encoding UTF8
+  $last = Get-ChildItem $BackupDir -File -Filter 'ksa-vehicle-backup_*.json' | Sort-Object Name | Select-Object -Last 1
+  $lastText = if ($last) { '마지막 정상 백업: ' + $last.LastWriteTime.ToString('yyyy-MM-dd HH:mm') } else { '저장된 백업이 없습니다' }
+  $alerts.Add(@('차량관리 백업 실패', ($lastText + '. 다음 예정 시각에 다시 시도합니다. 계속 실패하면 Claude에게 알려 주세요.')))
 } finally {
   $Http.Dispose()
   $lines = @(Get-Content $LogFile -Encoding UTF8)
   if ($lines.Count -gt 300) { $lines | Select-Object -Last 300 | Set-Content $LogFile -Encoding UTF8 }
 }
+foreach ($a in $alerts) { Show-Alert $a[0] $a[1] }
 exit $exitCode
